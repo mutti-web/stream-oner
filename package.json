@@ -29,8 +29,8 @@
     "@material/web": "^2.4.1",
     "@rollup/plugin-node-resolve": "^16.0.3",
     "@rollup/plugin-terser": "^1.0.0",
-    "electron": "^39.8.10",
-    "electron-builder": "^26.15.7",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "rollup": "^4.60.4"
   },
   "overrides": {
@@ -39,8 +39,10 @@
     "fast-uri": "^3.1.5",
     "form-data": "^4.0.6",
     "tmp": "^0.2.6",
-    "brace-expansion@1": "1.1.16",
-    "brace-expansion@2": "2.1.2"
+    "brace-expansion@1": "1.1.22",
+    "brace-expansion@2": "2.1.8",
+    "minimatch@9": "11.0.10",
+    "minimatch@10": "11.0.10"
   },
   "build": {
     "appId": "com.stream-overlay-suite",
