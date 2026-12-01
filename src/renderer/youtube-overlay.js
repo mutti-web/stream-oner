@@ -312,7 +312,7 @@ return;
     scheduleReconnect();
   });
 
-  ws.addEventListener('error', () => { statusDot.className = ''; });
+  ws.addEventListener('error', () => { statusDot.className = 'disconnected'; });
 }
 
 function scheduleReconnect() {
