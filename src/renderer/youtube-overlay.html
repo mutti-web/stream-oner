@@ -208,15 +208,17 @@
       to   { opacity: 1; transform: translateY(0) scale(1); }
     }
 
+    /* 接続中は配信画面に映さない（視聴者には不要）。切断・再接続中だけ表示して運用者に知らせる */
     #status-dot {
+      display: none;
       position: fixed; top: 8px; right: 8px;
       width: 8px; height: 8px;
       border-radius: 50%;
       background: #ef4444; opacity: 0.6;
       transition: background 0.3s;
     }
-    #status-dot.connected    { background: #22c55e; }
-    #status-dot.reconnecting { background: #f59e0b; }
+    #status-dot.disconnected { display: block; background: #ef4444; }
+    #status-dot.reconnecting { display: block; background: #f59e0b; }
 
     @keyframes slideIn {
       from { opacity: 0; transform: translateY(12px); }
@@ -236,7 +238,7 @@
   <script src="/shared/custom-css-loader.js"></script>
 </head>
 <body>
-  <div id="status-dot" title="WebSocket接続状態"></div>
+  <div id="status-dot" class="disconnected" title="WebSocket接続状態"></div>
   <div id="membership-banner" class="hidden" aria-live="polite"></div>
   <div id="pinned-container" class="hidden" aria-live="polite"></div>
   <div id="chat-container" class="bottom-right" role="log" aria-live="polite"></div>
