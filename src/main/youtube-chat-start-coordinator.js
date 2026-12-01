@@ -1,5 +1,7 @@
 'use strict';
 
+const { YT_K } = require('./store-keys');
+
 /**
  * チャット取得開始の共通フロー（OAuth 検出・確認・手動フォールバック）
  */
@@ -19,7 +21,7 @@ function createYoutubeChatStartCoordinator(deps) {
     const cfg = yt?.getConfig?.() ?? {};
     const fromCfg = String(cfg.videoId || '').trim();
     if (fromCfg) return fromCfg;
-    return String(getStore()?.get?.('yt.videoId', '') || '').trim();
+    return String(getStore()?.get?.(YT_K.videoId, '') || '').trim();
   }
 
   async function prepareStart() {

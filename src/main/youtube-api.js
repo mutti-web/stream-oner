@@ -67,6 +67,34 @@ function extractVisitorDataFromHtml(html) {
   return '';
 }
 
+function findAllByKey(obj, key, out = []) {
+  if (!obj || typeof obj !== 'object') return out;
+  if (Object.prototype.hasOwnProperty.call(obj, key)) out.push(obj[key]);
+  for (const v of Object.values(obj)) {
+    if (v && typeof v === 'object') findAllByKey(v, key, out);
+  }
+  return out;
+}
+
+/**
+ * liveChatRenderer の reloadContinuation を優先し、なければ長い continuation を使う。
+ * @param {object} initial
+ * @returns {string}
+ */
+function pickLiveChatContinuation(initial) {
+  const liveChat = findAllByKey(initial, 'liveChatRenderer')[0];
+  const reload = liveChat?.continuations?.[0]?.reloadContinuationData?.continuation;
+  if (typeof reload === 'string' && reload.length > 20) return reload;
+
+  const conts = findAllByKey(initial, 'continuation');
+  let best = '';
+  for (const c of conts) {
+    const token = typeof c === 'string' ? c : c?.continuation;
+    if (typeof token === 'string' && token.length > best.length) best = token;
+  }
+  return best.length > 20 ? best : '';
+}
+
 /**
  * YouTube ライブチャット ポーラー（Data API 優先）
  *
@@ -222,17 +250,7 @@ class YouTubeChatPoller {
    * @returns {string}
    */
   _pickLiveChatContinuation(initial) {
-    const liveChat = this._findAll(initial, 'liveChatRenderer')[0];
-    const reload = liveChat?.continuations?.[0]?.reloadContinuationData?.continuation;
-    if (typeof reload === 'string' && reload.length > 20) return reload;
-
-    const conts = this._findAll(initial, 'continuation');
-    let best = '';
-    for (const c of conts) {
-      const token = typeof c === 'string' ? c : c?.continuation;
-      if (typeof token === 'string' && token.length > best.length) best = token;
-    }
-    return best.length > 20 ? best : '';
+    return pickLiveChatContinuation(initial);
   }
 
   async _fetchLiveChatContinuation() {
@@ -289,12 +307,7 @@ class YouTubeChatPoller {
   }
 
   _findAll(obj, key, out = []) {
-    if (!obj || typeof obj !== 'object') return out;
-    if (Object.prototype.hasOwnProperty.call(obj, key)) out.push(obj[key]);
-    for (const v of Object.values(obj)) {
-      if (v && typeof v === 'object') this._findAll(v, key, out);
-    }
-    return out;
+    return findAllByKey(obj, key, out);
   }
 
   async _fetchLiveChatIdDataApi() {
@@ -565,3 +578,5 @@ module.exports.CHAT_SOURCES = CHAT_SOURCES;
 module.exports.extractInnertubeApiKeyFromHtml = extractInnertubeApiKeyFromHtml;
 module.exports.extractInnertubeClientVersionFromHtml = extractInnertubeClientVersionFromHtml;
 module.exports.extractVisitorDataFromHtml = extractVisitorDataFromHtml;
+module.exports.pickLiveChatContinuation = pickLiveChatContinuation;
+module.exports.findAllByKey = findAllByKey;

@@ -6,6 +6,13 @@ const badgeIcons = require('./badge-icons');
 const slotCfg = require('./avatar-slot-config');
 const reactionCfg = require('./avatar-reactions');
 const { normalizeRules } = require('./obs-event-dispatcher');
+const {
+  YT_OVERLAY_K,
+  clampMaxComments,
+  clampOverlayWidth,
+  clampOverlayGap,
+  normalizeShowDurationMs,
+} = require('./store-keys');
 
 const STORE_KEY = 'suite.presets';
 const STORE_VERSION = 3;
@@ -28,44 +35,9 @@ const OBS_K = {
   eventActions: 'obs.eventActions',
 };
 
-const YT_OVERLAY_K = {
-  maxComments: 'yt.maxComments',
-  showDurationMs: 'yt.showDurationMs',
-  animMode: 'yt.animMode',
-  position: 'yt.position',
-  width: 'yt.width',
-  gap: 'yt.gap',
-  badgeFirst: 'yt.badgeFirst',
-  badgeRegular: 'yt.badgeRegular',
-  badgeMember: 'yt.badgeMember',
-  badgeModerator: 'yt.badgeModerator',
-  badgeOwner: 'yt.badgeOwner',
-  badgeIconFirst: 'yt.badgeIconFirst',
-  badgeIconRegular: 'yt.badgeIconRegular',
-  badgeIconMember: 'yt.badgeIconMember',
-  badgeIconModerator: 'yt.badgeIconModerator',
-  badgeIconOwner: 'yt.badgeIconOwner',
-  badgeThreshold: 'yt.badgeThreshold',
-  superChatTiers: 'yt.superChatTiers',
-};
-
 const CUSTOM_CSS_K = 'customCssPath';
 
 const DISPLAY_MODES = new Set(['both', 'p1', 'p2']);
-
-/**
- * 表示時間（ms）。0 以下 / 非数は永久表示。
- * @param {unknown} raw
- * @param {number} [fallbackWhenMissing=8000] キー未設定時など undefined 向け（0 は永久なので fallback しない）
- */
-function normalizeShowDurationMs(raw, fallbackWhenMissing = 8000) {
-  if (raw === undefined || raw === null || raw === '') {
-    return fallbackWhenMissing;
-  }
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.round(n);
-}
 
 function isSlotId(id) {
   return SLOT_IDS.includes(String(id || ''));
@@ -81,12 +53,12 @@ function readSlot(store, key) {
 
 function captureYoutubeOverlay(store) {
   return {
-    maxComments: Math.max(1, Math.min(20, Number(store.get(YT_OVERLAY_K.maxComments, 8)) || 8)),
+    maxComments: clampMaxComments(store.get(YT_OVERLAY_K.maxComments, 8)),
     showDurationMs: normalizeShowDurationMs(store.get(YT_OVERLAY_K.showDurationMs, 8000), 8000),
     animMode: store.get(YT_OVERLAY_K.animMode, 'slide-up') || 'slide-up',
     position: store.get(YT_OVERLAY_K.position, 'bottom-right') || 'bottom-right',
-    width: Math.max(200, Math.min(1200, Number(store.get(YT_OVERLAY_K.width, 400)) || 400)),
-    gap: Math.max(0, Math.min(48, Number(store.get(YT_OVERLAY_K.gap, 6)) || 6)),
+    width: clampOverlayWidth(store.get(YT_OVERLAY_K.width, 400)),
+    gap: clampOverlayGap(store.get(YT_OVERLAY_K.gap, 6)),
     badgeFirst: String(store.get(YT_OVERLAY_K.badgeFirst, '🔰初見') || '🔰初見'),
     badgeRegular: String(store.get(YT_OVERLAY_K.badgeRegular, '⭐常連') || '⭐常連'),
     badgeMember: String(store.get(YT_OVERLAY_K.badgeMember, 'メンバー') ?? 'メンバー'),
@@ -182,12 +154,12 @@ function normalizeState(raw) {
   return {
     suiteObsLayout: suiteLayout.normalizeLayout(s.suiteObsLayout || {}),
     youtubeOverlay: {
-      maxComments: Math.max(1, Math.min(20, Number(yo.maxComments) || 8)),
+      maxComments: clampMaxComments(yo.maxComments),
       showDurationMs: normalizeShowDurationMs(yo.showDurationMs, 8000),
       animMode: yo.animMode === 'fade-in' ? 'fade-in' : 'slide-up',
       position: yo.position || 'bottom-right',
-      width: Math.max(200, Math.min(1200, Number(yo.width) || 400)),
-      gap: Math.max(0, Math.min(48, Number(yo.gap) || 6)),
+      width: clampOverlayWidth(yo.width),
+      gap: clampOverlayGap(yo.gap),
       badgeFirst: String(yo.badgeFirst || '🔰初見'),
       badgeRegular: String(yo.badgeRegular || '⭐常連'),
       badgeMember: yo.badgeMember !== undefined ? String(yo.badgeMember) : 'メンバー',

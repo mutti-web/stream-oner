@@ -7,6 +7,7 @@ const {
   extractInnertubeClientVersionFromHtml,
   extractVisitorDataFromHtml,
   normalizeChatSource,
+  pickLiveChatContinuation,
 } = require('../src/main/youtube-api.js');
 
 describe('youtube-api innertube key extraction', () => {
@@ -39,5 +40,34 @@ describe('normalizeChatSource', () => {
   it('defaults unknown to auto', () => {
     assert.equal(normalizeChatSource('nope'), 'auto');
     assert.equal(normalizeChatSource('dataapi'), 'dataapi');
+  });
+});
+
+describe('pickLiveChatContinuation', () => {
+  it('prefers liveChatRenderer reloadContinuation', () => {
+    const token = pickLiveChatContinuation({
+      contents: {
+        liveChatRenderer: {
+          continuations: [{
+            reloadContinuationData: { continuation: 'RELOAD_CONTINUATION_TOKEN_ABCDEFG' },
+          }],
+        },
+      },
+      other: { continuation: 'SHORT' },
+    });
+    assert.equal(token, 'RELOAD_CONTINUATION_TOKEN_ABCDEFG');
+  });
+
+  it('falls back to the longest continuation string', () => {
+    const long = 'X'.repeat(40);
+    const token = pickLiveChatContinuation({
+      a: { continuation: 'short-token-value' },
+      b: { continuation: long },
+    });
+    assert.equal(token, long);
+  });
+
+  it('returns empty when tokens are too short', () => {
+    assert.equal(pickLiveChatContinuation({ continuation: 'abc' }), '');
   });
 });

@@ -517,7 +517,9 @@ function chatHasMessage(id) {
 }
 
 function renderChatList(messages) {
-  const list = Array.isArray(messages) ? messages : [];
+  const list = window.DashboardChat
+    ? window.DashboardChat.capOldestFirst(window.DashboardChat.uniqueMessagesById(messages), chatLimit)
+    : (Array.isArray(messages) ? messages : []);
   const stick = chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight < 48;
   chatList.replaceChildren();
   const scMessages = [];
@@ -708,38 +710,8 @@ function applySessionLogStatus(st = {}) {
   if (sessionLogSection && st.active) sessionLogSection.open = true;
 }
 
-const REMOTE_ACTION_LABELS = {
-  'obs-connect': 'OBS に接続',
-  'obs-mute': 'ミュートを変更',
-  'obs-scene': 'シーンを変更',
-  'yt-start': 'チャット取得を開始',
-  'yt-confirm-start': 'チャット取得を開始',
-  'yt-set-video-id': '動画 ID を更新',
-  'yt-stop': 'チャット取得を停止',
-  'yt-nudge-dismiss': '案内を非表示に設定',
-  'suite-flags': '配信表示を変更',
-  'yt-pin': 'コメントをピン留め',
-  'yt-unpin': 'ピン留めを解除',
-  'yt-ng-user': 'NGユーザーを追加',
-  'yt-ng-word': 'NGワードを追加',
-  'session-log-start': 'セッションログを開始',
-  'session-log-end': 'セッションログを終了',
-  'session-log-highlight': 'ハイライトを追加',
-};
-
 function formatRemoteActionToast(data = {}) {
-  const who = String(data.deviceLabel || 'リモート').trim() || 'リモート';
-  const base = REMOTE_ACTION_LABELS[data.action] || '操作を実行';
-  const detail = String(data.detail || '').trim();
-  if (data.action === 'obs-mute' && detail) {
-    const [slot, muted] = detail.split('=');
-    const slotLabel = slot === 'p2' ? '2人目' : '1人目';
-    return `${who}が${slotLabel}を${muted === 'true' ? 'ミュート' : 'ミュート解除'}`;
-  }
-  if (data.action === 'obs-scene' && detail) {
-    return `${who}がシーンを「${detail}」に変更`;
-  }
-  return `${who}が${base}`;
+  return window.DashboardChat.formatRemoteActionToast(data);
 }
 
 let seenAutofillSeq = 0;
@@ -756,10 +728,9 @@ function showAutofillToast(message, ms = 6000) {
 }
 
 async function applyYtVideoAutofill(result) {
-  if (!result?.status || result.status === 'idle') return;
-  const seq = Number(result.seq) || 0;
-  if (seq && seq <= seenAutofillSeq) return;
-  if (seq) seenAutofillSeq = seq;
+  const taken = window.DashboardChat.takeAutofillSeq(result, seenAutofillSeq);
+  if (taken.skip) return;
+  seenAutofillSeq = taken.nextSeq;
 
   if (result.status === 'filled') {
     showAutofillToast(result.message, 4000);

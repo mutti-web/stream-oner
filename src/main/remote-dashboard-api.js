@@ -1,6 +1,8 @@
 'use strict';
 
 const reactionCfg = require('./avatar-reactions');
+const { uniqueMessagesById } = require('../renderer/shared/dashboard-chat');
+const { UI_K } = require('./store-keys');
 
 /**
  * リモート API 用の状態取得・操作（PC の IPC と同等ロジックを集約）
@@ -56,8 +58,8 @@ class RemoteDashboardApi {
       });
     return {
       ui: {
-        themePreference: store?.get?.('ui.themePreference', 'system') || 'system',
-        accentPreset: store?.get?.('ui.accentPreset', 'default') || 'default',
+        themePreference: store?.get?.(UI_K.themePreference, 'system') || 'system',
+        accentPreset: store?.get?.(UI_K.accentPreset, 'default') || 'default',
       },
       suite,
       obs: {
@@ -93,7 +95,7 @@ class RemoteDashboardApi {
       discordCredsOk,
       timer,
       pinned: d.ytManager?.getPinnedMessages?.() ?? [],
-      recentMessages: d.ytManager?.getRecentMessages?.() ?? [],
+      recentMessages: uniqueMessagesById(d.ytManager?.getRecentMessages?.() ?? []),
       videoAutofill: d.getVideoAutofill?.() ?? { status: 'idle', seq: 0, message: '' },
       participants: d.ytManager?.getSessionParticipants?.() ?? [],
       sessionLog: d.getSessionLogManager?.()?.getStatus?.() ?? { active: false },
