@@ -371,7 +371,8 @@ function connect() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
 return;
   }
-  const wsUrl = `ws://${window.location.host}`;
+  const rehearsal = new URLSearchParams(window.location.search).has('rehearsal');
+  const wsUrl = `ws://${window.location.host}${rehearsal ? '/?rehearsal=1' : ''}`;
 
   try { ws = new WebSocket(wsUrl); }
   catch { scheduleReconnect(); return; }

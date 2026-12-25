@@ -7,10 +7,10 @@ const MOCK_PATH = path.join(__dirname, '../renderer/dev/rehearsal-mock.json');
 
 class RehearsalMockFeed {
   /**
-   * @param {{ deliverMockMessage: (msg: object) => void } | null} ytManager
+   * @param {{ deliverRehearsalMessage: (msg: object) => void } | null} sink
    */
-  constructor(ytManager) {
-    this._yt = ytManager;
+  constructor(sink) {
+    this._yt = sink;
     this._timer = null;
     this._idx = 0;
     this._messages = [];
@@ -62,7 +62,7 @@ class RehearsalMockFeed {
     this._idx += 1;
     const { _delayMs, ...msg } = raw;
     try {
-      this._yt.deliverMockMessage(msg);
+      this._yt.deliverRehearsalMessage(msg);
     } catch (e) {
       console.warn('[Rehearsal] モック送信失敗:', e.message);
     }

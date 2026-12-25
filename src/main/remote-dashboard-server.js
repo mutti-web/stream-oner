@@ -57,9 +57,7 @@ function getBearer(req) {
 }
 
 function getClientIp(req) {
-  const xf = req.headers['x-forwarded-for'];
-  if (typeof xf === 'string' && xf) return xf.split(',')[0].trim();
-  return req.socket.remoteAddress?.replace(/^::ffff:/, '') || '';
+  return req.socket?.remoteAddress?.replace(/^::ffff:/, '') || 'unknown';
 }
 
 class RemoteDashboardServer {
@@ -77,10 +75,59 @@ class RemoteDashboardServer {
     this._assetsDir = path.join(__dirname, '../../assets');
     this._server = null;
     this._wss = null;
-    /** @type {Map<import('ws').WebSocket, { token: string }>} */
+    /** @type {Map<import('ws').WebSocket, { token: string, sessionId: string }>} */
     this._wsClients = new Map();
     this._removeHubSender = null;
     this._apiHits = new Map();
+    this._heartbeatMs = Math.max(20, Number(opts.heartbeatMs) || 30_000);
+    this._stopWaitMs = Math.max(50, Number(opts.stopWaitMs) || 500);
+  }
+
+  closeSocketsForSession(sessionId, { error, reason } = {}) {
+    for (const [ws, meta] of this._wsClients) {
+      if (meta?.sessionId === sessionId) {
+        this._dropAuthenticatedSocket(ws, {
+          error: error || 'セッションが無効です',
+          reason: reason || 'session revoked',
+        });
+      }
+    }
+  }
+
+  closeAllAuthenticatedSockets({ error, reason } = {}) {
+    for (const ws of [...this._wsClients.keys()]) {
+      this._dropAuthenticatedSocket(ws, {
+        error: error || 'セッションが無効です',
+        reason: reason || 'sessions revoked',
+      });
+    }
+  }
+
+  _dropAuthenticatedSocket(ws, { error, reason }) {
+    if (!this._wsClients.has(ws)) return;
+    const meta = this._wsClients.get(ws);
+    if (meta?.token) this._sessions.unregisterWs(meta.token);
+    this._wsClients.delete(ws);
+    try {
+      if (ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'auth-fail', error }));
+      }
+    } catch (_) { /* ignore */ }
+    try { ws.close(4003, reason); } catch (_) { /* ignore */ }
+  }
+
+  _waitForSocketClose(ws) {
+    if (!ws || ws.readyState === 3) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        try { ws.terminate(); } catch (_) { /* ignore */ }
+        resolve();
+      }, this._stopWaitMs);
+      ws.once('close', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
   }
 
   isRunning() {
@@ -89,7 +136,14 @@ class RemoteDashboardServer {
 
   broadcastEvent(channel, data) {
     const payload = JSON.stringify({ type: channel, data });
-    for (const [ws] of this._wsClients) {
+    for (const [ws, meta] of [...this._wsClients.entries()]) {
+      if (!this._sessions.isTokenActive(meta?.token)) {
+        this._dropAuthenticatedSocket(ws, {
+          error: '認証が無効です',
+          reason: 'session expired',
+        });
+        continue;
+      }
       if (ws.readyState === 1) {
         try { ws.send(payload); } catch (_) { /* ignore */ }
       }
@@ -380,6 +434,7 @@ class RemoteDashboardServer {
   async start() {
     const cfg = this._getConfig();
     if (!cfg.enabled) {
+      this._sessions.revokeAll('remote disabled');
       await this.stop();
       return { success: true, running: false };
     }
@@ -415,10 +470,18 @@ class RemoteDashboardServer {
       });
 
       const wss = new WebSocketServer({ noServer: true });
-      const WS_HEARTBEAT_MS = 30_000;
       const heartbeatTimer = setInterval(() => {
+        this._sessions.purgeExpired();
         for (const client of wss.clients) {
           if (!this._wsClients.has(client)) continue;
+          const meta = this._wsClients.get(client);
+          if (!this._sessions.isTokenActive(meta?.token)) {
+            this._dropAuthenticatedSocket(client, {
+              error: '認証が無効です',
+              reason: 'session expired',
+            });
+            continue;
+          }
           if (client.isAlive === false) {
             client.terminate();
             continue;
@@ -426,7 +489,7 @@ class RemoteDashboardServer {
           client.isAlive = false;
           try { client.ping(); } catch (_) { /* ignore */ }
         }
-      }, WS_HEARTBEAT_MS);
+      }, this._heartbeatMs);
       if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
       this._heartbeatTimer = heartbeatTimer;
 
@@ -451,7 +514,7 @@ class RemoteDashboardServer {
               }
               authed = true;
               clearTimeout(authTimer);
-              this._wsClients.set(ws, { token: msg.token });
+              this._wsClients.set(ws, { token: msg.token, sessionId: reg.session.sessionId });
               ws.send(JSON.stringify({ type: 'auth-ok', sessionId: reg.session.sessionId }));
               const state = await this._api.getState();
               ws.send(JSON.stringify({ type: 'state-snapshot', data: state }));
@@ -497,6 +560,10 @@ class RemoteDashboardServer {
       });
 
       server.on('error', (e) => {
+        if (this._heartbeatTimer) {
+          clearInterval(this._heartbeatTimer);
+          this._heartbeatTimer = null;
+        }
         console.error('[Remote] サーバー起動失敗:', e.message);
         resolve({ success: false, error: e.message });
       });
@@ -508,10 +575,19 @@ class RemoteDashboardServer {
       this._removeHubSender();
       this._removeHubSender = null;
     }
-    for (const [ws] of this._wsClients) {
-      try { ws.close(); } catch (_) { /* ignore */ }
+    const sockets = new Set([
+      ...this._wsClients.keys(),
+      ...(this._wss ? this._wss.clients : []),
+    ]);
+    for (const ws of sockets) {
+      const meta = this._wsClients.get(ws);
+      if (meta?.token) this._sessions.unregisterWs(meta.token);
+      this._wsClients.delete(ws);
+      if (ws.readyState === 0 || ws.readyState === 1) {
+        try { ws.close(1001, 'server stopping'); } catch (_) { /* ignore */ }
+      }
     }
-    this._wsClients.clear();
+    await Promise.all([...sockets].map((ws) => this._waitForSocketClose(ws)));
     if (this._wss) {
       try { this._wss.close(); } catch (_) { /* ignore */ }
       this._wss = null;
@@ -521,10 +597,13 @@ class RemoteDashboardServer {
       this._heartbeatTimer = null;
     }
     if (this._server) {
-      await new Promise((resolve) => {
-        this._server.close(() => resolve());
-      });
+      const server = this._server;
       this._server = null;
+      await new Promise((resolve) => {
+        // keep-alive 接続が残ると close が Node 既定の 5 秒待ちになる
+        if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+        server.close(() => resolve());
+      });
       console.log('[Remote] ダッシュボードサーバー停止');
     }
   }
@@ -536,3 +615,4 @@ class RemoteDashboardServer {
 }
 
 module.exports = RemoteDashboardServer;
+module.exports.getClientIp = getClientIp;

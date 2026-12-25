@@ -38,6 +38,8 @@ class RemoteSessionStore {
     /** @type {Map<string, number[]>} ip -> pin attempt timestamps */
     this._pinAttempts = new Map();
     this._onSessionsChanged = opts.onSessionsChanged || (() => {});
+    this._onSessionEnded = opts.onSessionEnded || (() => {});
+    this._onAllSessionsEnded = opts.onAllSessionsEnded || (() => {});
   }
 
   configure(opts) {
@@ -58,7 +60,7 @@ class RemoteSessionStore {
 
   setPin(pin) {
     this._store.setSecret(K.pin, String(pin || '').trim());
-    this.revokeAll();
+    this.revokeAll('pin changed');
   }
 
   ensurePin() {
@@ -80,18 +82,49 @@ class RemoteSessionStore {
     return this._sessionTtlHours * 3600 * 1000;
   }
 
-  _purgeExpired() {
+  _lookupByToken(token) {
+    if (!token) return null;
+    return this._byToken.get(hashToken(token)) || null;
+  }
+
+  /**
+   * 期限判定用。lastSeenAt は更新しない。
+   * @returns {SessionRecord | null}
+   */
+  peekToken(token) {
+    const rec = this._lookupByToken(token);
+    if (!rec) return null;
+    if (rec.expiresAt <= Date.now()) {
+      this.revokeSession(rec.sessionId, 'session expired');
+      return null;
+    }
+    return rec;
+  }
+
+  isTokenActive(token) {
+    return !!this.peekToken(token);
+  }
+
+  purgeExpired() {
     const now = Date.now();
+    const ended = [];
     for (const [hash, rec] of this._byToken) {
       if (rec.expiresAt <= now) {
         this._byToken.delete(hash);
         this._sessionToToken.delete(rec.sessionId);
+        ended.push(rec.sessionId);
       }
     }
+    if (!ended.length) return ended;
+    for (const sessionId of ended) {
+      this._onSessionEnded({ sessionId, reason: 'session expired' });
+    }
+    this._onSessionsChanged();
+    return ended;
   }
 
   _activeSessions() {
-    this._purgeExpired();
+    this.purgeExpired();
     return [...this._byToken.values()];
   }
 
@@ -128,7 +161,7 @@ class RemoteSessionStore {
       return { success: false, error: 'PIN が正しくありません' };
     }
 
-    this._purgeExpired();
+    this.purgeExpired();
     if (this._activeSessions().length >= this._maxSessions) {
       return { success: false, error: `同時接続上限（${this._maxSessions} 台）に達しています` };
     }
@@ -165,13 +198,8 @@ class RemoteSessionStore {
    * @returns {SessionRecord | null}
    */
   validateToken(token) {
-    if (!token) return null;
-    const rec = this._byToken.get(hashToken(token));
+    const rec = this.peekToken(token);
     if (!rec) return null;
-    if (rec.expiresAt <= Date.now()) {
-      this.revokeSession(rec.sessionId);
-      return null;
-    }
     rec.lastSeenAt = Date.now();
     return rec;
   }
@@ -187,26 +215,29 @@ class RemoteSessionStore {
   }
 
   unregisterWs(token) {
-    const rec = this.validateToken(token);
+    const rec = this._lookupByToken(token);
     if (!rec) return;
     rec.wsCount = Math.max(0, rec.wsCount - 1);
   }
 
-  revokeSession(sessionId) {
+  revokeSession(sessionId, reason = 'session revoked') {
     const hash = this._sessionToToken.get(sessionId);
     if (hash) {
       this._byToken.delete(hash);
       this._sessionToToken.delete(sessionId);
+      this._onSessionEnded({ sessionId, reason });
       this._onSessionsChanged();
       return true;
     }
     return false;
   }
 
-  revokeAll() {
+  revokeAll(reason = 'sessions revoked') {
+    const hadSessions = this._byToken.size > 0;
     this._byToken.clear();
     this._sessionToToken.clear();
-    this._onSessionsChanged();
+    this._onAllSessionsEnded({ reason });
+    if (hadSessions) this._onSessionsChanged();
   }
 
   listSessions() {

@@ -36,7 +36,9 @@ function bindSettingsBackup() {
     }
     if (typeof initSuitePresets === 'function') await initSuitePresets();
     suppressAutoSave--;
-    showFb('general-fb', `設定をインポートしました（${(r.importedKeys || []).length} 項目）。`);
+    const warnings = Array.isArray(r.warnings) ? r.warnings.filter(Boolean) : [];
+    const imported = `設定をインポートしました（${(r.importedKeys || []).length} 項目）。`;
+    showFb('general-fb', warnings.length ? `${imported} ${warnings.join(' ')}` : imported, warnings.length ? 'err' : undefined);
     refreshSetupChecklist({ immediate: true, detectObs: true });
   });
 }

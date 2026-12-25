@@ -682,8 +682,12 @@ function connectWs() {
       handleWs(JSON.parse(ev.data));
     } catch (_) { /* ignore */ }
   };
-  ws.onclose = () => {
+  ws.onclose = (ev) => {
     ws = null;
+    if (ev.code === 4003) {
+      logout();
+      return;
+    }
     if (token) setTimeout(connectWs, 3000);
   };
 }

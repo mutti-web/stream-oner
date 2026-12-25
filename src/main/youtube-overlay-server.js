@@ -13,12 +13,23 @@ const { createRendererStaticHandler } = require('./serve-renderer-static');
 /**
  * YouTube オーバーレイ向け HTTP + WebSocket（取得ループとは独立）
  */
+function isRehearsalSocket(req) {
+  try {
+    const url = new URL(req?.url || '/', 'http://127.0.0.1');
+    return url.searchParams.has('rehearsal');
+  } catch (_) {
+    return false;
+  }
+}
+
 class YoutubeOverlayServer {
-  constructor({ port, htmlPath, store, getInitPacket, onError }) {
+  constructor({ port, htmlPath, store, getInitPacket, getRehearsalInitPacket, onRehearsalClientsChanged, onError }) {
     this._port = port;
     this._htmlPath = htmlPath;
     this._store = store;
     this._getInitPacket = getInitPacket;
+    this._getRehearsalInitPacket = typeof getRehearsalInitPacket === 'function' ? getRehearsalInitPacket : getInitPacket;
+    this._onRehearsalClientsChanged = typeof onRehearsalClientsChanged === 'function' ? onRehearsalClientsChanged : null;
     this._onError = onError;
     this._rendererDir = path.dirname(htmlPath);
     this._sharedDir = path.join(this._rendererDir, 'shared');
@@ -29,17 +40,22 @@ class YoutubeOverlayServer {
     this._server = null;
     this._wss = null;
     this._clients = new Set();
+    this._rehearsalClients = new Set();
   }
 
   get clients() {
     return this._clients;
   }
 
+  get rehearsalClientCount() {
+    return this._rehearsalClients.size;
+  }
+
   isRunning() {
     return !!this._server;
   }
 
-  broadcast(data) {
+  _send(clients, data) {
     let json;
     try {
       json = JSON.stringify(data);
@@ -47,7 +63,7 @@ class YoutubeOverlayServer {
       console.warn('[YT-WS] 送信データのシリアライズに失敗:', e.message);
       return;
     }
-    for (const ws of this._clients) {
+    for (const ws of clients) {
       if (ws.readyState !== ws.OPEN) continue;
       try {
         ws.send(json);
@@ -55,6 +71,19 @@ class YoutubeOverlayServer {
         console.warn('[YT-WS] 送信失敗:', e.message);
       }
     }
+  }
+
+  broadcast(data) {
+    this._send(this._clients, data);
+  }
+
+  /** リハーサル画面の YouTube パネルだけへ送る。本番オーバーレイには届かない。 */
+  broadcastRehearsal(data) {
+    this._send(this._rehearsalClients, data);
+  }
+
+  _notifyRehearsalClients() {
+    this._onRehearsalClientsChanged?.(this._rehearsalClients.size);
   }
 
   async start() {
@@ -116,19 +145,25 @@ class YoutubeOverlayServer {
     });
 
     this._wss = new WebSocketServer({ server: this._server });
-    this._wss.on('connection', (ws) => {
-      this._clients.add(ws);
-      console.log(`[YT-WS] クライアント接続 (合計: ${this._clients.size})`);
+    this._wss.on('connection', (ws, req) => {
+      const rehearsal = isRehearsalSocket(req);
+      const bucket = rehearsal ? this._rehearsalClients : this._clients;
+      bucket.add(ws);
+      console.log(`[YT-WS] ${rehearsal ? 'リハーサル' : '本番'}クライアント接続 (合計: ${bucket.size})`);
       try {
-        ws.send(JSON.stringify({ type: 'init', ...this._getInitPacket() }));
+        const packet = rehearsal ? this._getRehearsalInitPacket() : this._getInitPacket();
+        ws.send(JSON.stringify({ type: 'init', ...packet }));
       } catch (e) {
         console.warn('[YT-WS] init 送信失敗:', e.message);
       }
-      ws.on('close', () => {
-        this._clients.delete(ws);
-        console.log(`[YT-WS] クライアント切断 (合計: ${this._clients.size})`);
-      });
-      ws.on('error', () => this._clients.delete(ws));
+      if (rehearsal) this._notifyRehearsalClients();
+      const drop = () => {
+        if (!bucket.delete(ws)) return;
+        console.log(`[YT-WS] クライアント切断 (合計: ${bucket.size})`);
+        if (rehearsal) this._notifyRehearsalClients();
+      };
+      ws.on('close', drop);
+      ws.on('error', drop);
     });
 
     this._server.on('error', (e) => {
@@ -170,6 +205,8 @@ class YoutubeOverlayServer {
       this._server = null;
     }
     this._clients.clear();
+    this._rehearsalClients.clear();
+    this._notifyRehearsalClients();
   }
 }
 

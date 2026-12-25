@@ -181,7 +181,7 @@ function updateTrayMenu() {
       visible: discordOn,
     },
     { type: 'separator' },
-    { label: '終了', click: () => app.exit(0) },
+    { label: '終了', click: () => app.quit() },
   ]));
 }
 

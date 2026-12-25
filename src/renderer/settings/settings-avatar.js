@@ -52,19 +52,6 @@ function reactionsListEl(prefix) {
   return document.querySelector('[data-av-reactions-list="' + prefix + '"]');
 }
 
-function pathToFileUrl(filePath) {
-  const p = String(filePath || '').trim();
-  if (!p) return '';
-  if (p.startsWith('file://')) return p;
-  const normalized = p.replace(/\\/g, '/');
-  const encoded = normalized.split('/').map((seg, i) => {
-    if (i === 0 && /^[A-Za-z]:$/.test(seg)) return seg;
-    return encodeURIComponent(seg);
-  }).join('/');
-  if (normalized.startsWith('/')) return 'file://' + encoded;
-  return 'file:///' + encoded;
-}
-
 async function updateReactionThumb(row) {
   const img = row.querySelector('.av-reaction-thumb');
   const filePath = String(row.querySelector('[data-reaction-k="path"]')?.value || '').trim();
@@ -75,14 +62,15 @@ async function updateReactionThumb(row) {
     return;
   }
   const dataUrl = await window.electronAPI?.getLocalImagePreview?.(filePath).catch(() => null);
+  const latest = String(row.querySelector('[data-reaction-k="path"]')?.value || '').trim();
+  if (latest !== filePath) return;
   if (dataUrl) {
     img.hidden = false;
     img.src = dataUrl;
     return;
   }
-  img.onerror = () => { img.hidden = true; };
-  img.onload = () => { img.hidden = false; };
-  img.src = pathToFileUrl(filePath);
+  img.hidden = true;
+  img.removeAttribute('src');
 }
 
 function syncReactionsJson(prefix) {

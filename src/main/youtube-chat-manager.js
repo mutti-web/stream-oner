@@ -22,6 +22,7 @@ const superchatTiers = require('./superchat-tiers');
 const badgeIcons = require('./badge-icons');
 const { YoutubeChatState } = require('./youtube-chat-state');
 const { YoutubeOverlayServer } = require('./youtube-overlay-server');
+const RehearsalMockFeed = require('./rehearsal-mock-feed');
 
 const DEFAULT_BATCH_PROCESS_LIMIT = 50;
 
@@ -38,6 +39,7 @@ class YouTubeChatManager extends EventEmitter {
     this._store = store;
     this._getAccessToken = typeof opts.getAccessToken === 'function' ? opts.getAccessToken : null;
     this._poller = null;
+    this._rehearsalFeed = null;
     this._viewerDb = new ViewerDB(app.getPath('userData'));
     this._status = { pollerRunning: false, serverRunning: false, error: null, chatPhase: null };
 
@@ -62,6 +64,13 @@ class YouTubeChatManager extends EventEmitter {
         pinned: this._state.getPinnedMessages()[0] ?? null,
         pins: this._state.getPinnedMessages(),
       }),
+      // リハーサルは見た目だけ本番設定を使い、本番のピン留めや履歴は渡さない。
+      getRehearsalInitPacket: () => ({
+        config: this._buildOverlayConfig(),
+        pinned: null,
+        pins: [],
+      }),
+      onRehearsalClientsChanged: (count) => this._syncRehearsalFeed(count),
       onError: (err) => {
         this._updateStatus({ serverRunning: false, error: err });
       },
@@ -321,6 +330,20 @@ class YouTubeChatManager extends EventEmitter {
 
   _broadcast(data) {
     this._overlay.broadcast(data);
+    // 表示設定の変更はリハーサルの YouTube パネルにも反映する。チャット本文は送らない。
+    if (data?.type === 'config') this._overlay.broadcastRehearsal(data);
+  }
+
+  _syncRehearsalFeed(count) {
+    if (count > 0) {
+      if (!this._rehearsalFeed) this._rehearsalFeed = new RehearsalMockFeed(this);
+      if (!this._rehearsalFeed.running) this._rehearsalFeed.start();
+      return;
+    }
+    if (this._rehearsalFeed) {
+      this._rehearsalFeed.stop();
+      this._rehearsalFeed = null;
+    }
   }
 
   _applyChatDeletion(ev) {
@@ -343,7 +366,10 @@ class YouTubeChatManager extends EventEmitter {
     }
   }
 
-  deliverMockMessage(msg) {
+  /**
+   * リハーサル専用。本番の履歴・参加者・ログ・OBS 演出・通常オーバーレイには入れない。
+   */
+  deliverRehearsalMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
     const normalized = {
       ...msg,
@@ -351,32 +377,22 @@ class YouTubeChatManager extends EventEmitter {
     };
 
     if (this._state.isMembershipEvent(normalized)) {
-      this._broadcast({ type: 'membership', data: normalized });
-      this.emit('membership-event', normalized);
+      this._overlay.broadcastRehearsal({ type: 'membership', data: normalized });
       return;
     }
 
-    if (this._state.isSystemEvent(normalized)) {
-      this._state.rememberMessage(normalized);
-      this._broadcast({ type: 'message', data: normalized });
-      this.emit('message', normalized);
-      return;
+    if (!this._state.isSystemEvent(normalized)) {
+      const threshold = this._store.get(K.badgeThreshold, 10);
+      if (normalized.isEmojiOnly === undefined) {
+        const text = String(normalized.text || '').trim();
+        normalized.isEmojiOnly = text.length > 0 && /^[\p{Extended_Pictographic}\s]+$/u.test(text);
+      }
+      normalized.author.isFirstTime = !!normalized.author.isFirstTime;
+      normalized.author.isRegular = !!normalized.author.isRegular
+        || (Number(normalized.author.commentCount) || 0) >= threshold;
     }
 
-    const threshold = this._store.get(K.badgeThreshold, 10);
-    if (normalized.isEmojiOnly === undefined) {
-      const text = String(normalized.text || '').trim();
-      normalized.isEmojiOnly = text.length > 0 && /^[\p{Extended_Pictographic}\s]+$/u.test(text);
-    }
-    normalized.author.isFirstTime = !!normalized.author.isFirstTime;
-    normalized.author.isRegular = !!normalized.author.isRegular
-      || (Number(normalized.author.commentCount) || 0) >= threshold;
-
-    this._state.trackSessionUser(normalized);
-    this._state.scheduleSessionEmit();
-    this._state.rememberMessage(normalized);
-    this._broadcast({ type: 'message', data: normalized });
-    this.emit('message', normalized);
+    this._overlay.broadcastRehearsal({ type: 'message', data: normalized });
   }
 
   async startServer() {
@@ -392,6 +408,7 @@ class YouTubeChatManager extends EventEmitter {
 
   stopServer() {
     this.stopPoller();
+    this._syncRehearsalFeed(0);
     this._overlay.stop();
     this._updateStatus({ serverRunning: false });
     console.log('[YT] サーバー停止');

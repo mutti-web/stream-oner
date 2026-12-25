@@ -1,7 +1,6 @@
 'use strict';
 
 const { app, ipcMain, dialog, shell } = require('electron');
-const path = require('path');
 const fs = require('fs');
 const suiteLayout = require('./suite-layout');
 const suitePorts = require('./suite-ports');
@@ -14,12 +13,26 @@ const { SessionLogManager } = require('./session-log-manager');
 const {
   SUITE_K,
   REMOTE_K,
-  YT_K,
   clampDashboardChatLimit,
   clampDashboardScLimit,
 } = require('./store-keys');
+const { syncYoutubePollerWithDisplayFlag } = require('./youtube-feature-sync');
+const localFilePolicy = require('./local-file-policy');
+
+function retainPreviousCssIfInvalid(store, previousPath) {
+  const next = String(store.get('customCssPath', '') || '').trim();
+  if (!next) return false;
+  if (localFilePolicy.validateCustomCssPath(next).ok) return false;
+  store.set('customCssPath', previousPath);
+  return true;
+}
 
 function attachIpcHandlers(ctx) {
+  if (!ctx.cssPathApprovals) ctx.cssPathApprovals = localFilePolicy.createPathApprovals();
+  if (!ctx.imagePathApprovals) ctx.imagePathApprovals = localFilePolicy.createPathApprovals();
+  const fromSettings = (event) => localFilePolicy.isTrustedSender(event, ctx.settingsWindow);
+  const fromOverlay = (event) => localFilePolicy.isTrustedSender(event, ctx.overlayWindow);
+
 async function applySuiteFeatureFlags() {
   if (!ctx.isDiscordFeatureEnabled()) {
     ctx.rpcManager?.disconnect();
@@ -41,14 +54,7 @@ async function applySuiteFeatureFlags() {
     }
   }
 
-  if (!ctx.isYoutubeFeatureEnabled()) {
-    ctx.ytManager?.stopPoller();
-  } else {
-    const ytVideoId = ctx.store.get(YT_K.videoId, '');
-    if (ytVideoId) {
-      ctx.ytManager?.startPoller();
-    }
-  }
+  syncYoutubePollerWithDisplayFlag(ctx.isYoutubeFeatureEnabled(), ctx.ytManager);
 
   if (ctx.avatarManager) {
     await ctx.avatarManager.applyEnabledState();
@@ -167,7 +173,8 @@ function buildRemoteLanUrl() {
 
 async function applyRemoteServerFromStore() {
   if (!ctx.getRemoteConfig().enabled) {
-    ctx.remoteServer?.stop();
+    ctx.remoteSessionStore?.revokeAll('remote disabled');
+    await ctx.remoteServer?.stop();
     return { success: true };
   }
   await ctx.ensureRemoteServer().restart();
@@ -265,9 +272,13 @@ function setupIpcHandlers() {
 
   ipcMain.handle('apply-suite-preset', async (event, id) => {
     try {
+      if (!fromSettings(event)) return { success: false, error: 'この操作は許可されていません' };
       const cssBefore = String(ctx.store.get('customCssPath', '') || '');
       const r = suitePresets.applyPreset(ctx.store, id);
       if (!r.success) return r;
+      if (retainPreviousCssIfInvalid(ctx.store, cssBefore)) {
+        if (r.snapshot) r.snapshot.customCssPath = cssBefore;
+      }
       if (String(ctx.store.get('customCssPath', '') || '') !== cssBefore) {
         customCss.bumpCustomCssRevision(ctx.store);
       }
@@ -322,8 +333,9 @@ function setupIpcHandlers() {
     }
   });
 
-  ipcMain.handle('import-settings-dialog', async () => {
+  ipcMain.handle('import-settings-dialog', async (event) => {
     try {
+      if (!fromSettings(event)) return { success: false, error: 'この操作は許可されていません' };
       const result = await dialog.showOpenDialog({
         title: '設定をインポート',
         filters: [{ name: 'JSON', extensions: ['json'] }],
@@ -337,8 +349,12 @@ function setupIpcHandlers() {
         return { success: false, error: `ファイルが大きすぎます（上限 ${settingsExport.MAX_IMPORT_BYTES} バイト）` };
       }
       const raw = JSON.parse(await fs.promises.readFile(result.filePaths[0], 'utf-8'));
+      const cssBefore = String(ctx.store.get('customCssPath', '') || '');
       const r = settingsExport.importSettings(ctx.store, raw);
       if (!r.success) return r;
+      if (r.importedKeys?.includes('customCssPath') && retainPreviousCssIfInvalid(ctx.store, cssBefore)) {
+        r.warnings = [...(r.warnings || []), 'カスタム CSS パスを読み飛ばしました'];
+      }
       await ctx.refreshAfterSettingsImport(r.importedKeys || []);
       ctx.broadcastPresetsChanged();
       return { success: true, importedKeys: r.importedKeys, warnings: r.warnings };
@@ -405,12 +421,34 @@ function setupIpcHandlers() {
 
   ipcMain.handle('get-runtime-info', () => ctx.getRuntimeInfo());
 
-  ipcMain.handle('save-settings', (event, settings) => {
+  ipcMain.handle('save-settings', async (event, settings) => {
     try {
+      if (!fromSettings(event)) return { success: false, error: 'この操作は許可されていません' };
       if (settings.clientId      !== undefined) ctx.store.set('clientId',      settings.clientId);
       if (settings.customCssPath !== undefined) {
-        ctx.store.set('customCssPath', settings.customCssPath);
-        customCss.bumpCustomCssRevision(ctx.store);
+        if (typeof settings.customCssPath !== 'string') {
+          return { success: false, error: 'CSS パスが不正です' };
+        }
+        const nextCss = settings.customCssPath.trim();
+        const currentCss = String(ctx.store.get('customCssPath', '') || '').trim();
+        if (!nextCss) {
+          ctx.store.set('customCssPath', '');
+          customCss.bumpCustomCssRevision(ctx.store);
+        } else {
+          const sameAsSaved = currentCss && localFilePolicy.pathsEqual(nextCss, currentCss);
+          if (sameAsSaved) {
+            // 既存の不正パスは自動削除しない。同一パスの再保存では書き換えない。
+          } else {
+            if (!ctx.cssPathApprovals.has(nextCss)) {
+              return { success: false, error: 'CSS ファイルは参照から選んでください' };
+            }
+            const checked = localFilePolicy.validateCustomCssPath(nextCss);
+            if (!checked.ok) return { success: false, error: checked.error };
+            ctx.store.set('customCssPath', nextCss);
+            ctx.cssPathApprovals.delete(nextCss);
+            customCss.bumpCustomCssRevision(ctx.store);
+          }
+        }
       }
       if (settings.clientSecret)                ctx.store.setSecret('clientSecret',  settings.clientSecret);
       if (settings.themePreference !== undefined) {
@@ -459,10 +497,13 @@ function setupIpcHandlers() {
       if (settings.remotePin) {
         ctx.ensureRemoteCore();
         ctx.remoteSessionStore.setPin(settings.remotePin);
-        remoteNeedsRestart = false;
       }
       if (remoteNeedsRestart) {
-        ctx.applyRemoteServerFromStore().catch((e) => console.warn('[Remote] 再起動:', e.message));
+        try {
+          await ctx.applyRemoteServerFromStore();
+        } catch (e) {
+          console.warn('[Remote] 再起動:', e.message);
+        }
       }
 
       if (settings.clientId) ctx.ensureRpcManager().updateClientId(settings.clientId);
@@ -474,21 +515,27 @@ function setupIpcHandlers() {
     }
   });
 
-  ipcMain.handle('open-css-file-dialog', async () => {
-    const result = await dialog.showOpenDialog({
+  ipcMain.handle('open-css-file-dialog', async (event) => {
+    if (!fromSettings(event)) return null;
+    const result = await dialog.showOpenDialog(ctx.settingsWindow, {
       title: 'カスタムCSSファイルを選択',
       filters: [{ name: 'CSS Files', extensions: ['css'] }],
       properties: ['openFile'],
     });
-    return result.canceled ? null : result.filePaths[0];
+    const picked = result.canceled ? '' : String(result.filePaths?.[0] || '');
+    const checked = localFilePolicy.validateCustomCssPath(picked);
+    if (!checked.ok || checked.empty) return null;
+    ctx.cssPathApprovals.add(picked);
+    return picked;
   });
 
-  ipcMain.handle('load-css-file', (event, filePath) => {
+  ipcMain.handle('load-css-file', (event) => {
     try {
+      if (!fromOverlay(event)) return { success: false, error: 'この操作は許可されていません' };
       const saved = String(ctx.store.get('customCssPath', '') || '').trim();
-      const target = filePath || saved;
-      if (!target || !fs.existsSync(target)) return { success: false, error: 'ファイルが見つかりません' };
-      return { success: true, css: fs.readFileSync(path.resolve(target), 'utf-8') };
+      const checked = localFilePolicy.validateCustomCssPath(saved);
+      if (!checked.ok || checked.empty) return { success: false, error: checked.error || 'ファイルが見つかりません' };
+      return { success: true, css: localFilePolicy.readValidatedCss(saved) };
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -817,29 +864,33 @@ function setupIpcHandlers() {
     }
   });
 
-  ipcMain.handle('open-image-file-dialog', async () => {
-    const result = await dialog.showOpenDialog({
+  ipcMain.handle('open-image-file-dialog', async (event) => {
+    if (!fromSettings(event)) return null;
+    const result = await dialog.showOpenDialog(ctx.settingsWindow, {
       title: 'アバター画像を選択',
       filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }],
       properties: ['openFile'],
     });
-    return result.canceled ? null : result.filePaths[0];
+    const picked = result.canceled ? '' : String(result.filePaths?.[0] || '');
+    const checked = localFilePolicy.validateImagePath(picked);
+    if (!checked.ok) return null;
+    ctx.imagePathApprovals.add(picked);
+    return picked;
   });
 
-  ipcMain.handle('get-local-image-preview', async (_ev, filePath) => {
+  ipcMain.handle('get-local-image-preview', async (event, filePath) => {
     try {
-      const raw = String(filePath || '').trim();
+      if (!fromSettings(event)) return null;
+      if (typeof filePath !== 'string') return null;
+      const raw = filePath.trim();
       if (!raw) return null;
-      const resolved = path.resolve(raw);
-      if (!fs.existsSync(resolved)) return null;
-      const ext = path.extname(resolved).toLowerCase();
-      const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg'
-        : ext === '.gif' ? 'image/gif'
-          : ext === '.webp' ? 'image/webp'
-            : 'image/png';
-      const buf = fs.readFileSync(resolved);
-      if (buf.length > 4 * 1024 * 1024) return null;
-      return `data:${mime};base64,${buf.toString('base64')}`;
+      if (!localFilePolicy.isApprovedImagePath(raw, {
+        approvals: ctx.imagePathApprovals,
+        store: ctx.store,
+      })) return null;
+      const checked = localFilePolicy.validateImagePath(raw);
+      if (!checked.ok) return null;
+      return `data:${checked.mime};base64,${checked.buf.toString('base64')}`;
     } catch (_) {
       return null;
     }

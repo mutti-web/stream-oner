@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { validateCustomCssPath, readValidatedCss } = require('./local-file-policy');
 
 const CUSTOM_CSS_LOADER_PATH = path.join(__dirname, '../renderer/shared/custom-css-loader.js');
 
@@ -38,17 +39,17 @@ function getCustomCssContent(store) {
     return '';
   }
   try {
-    const resolved = path.resolve(filePath);
-    if (!fs.existsSync(resolved)) {
+    const checked = validateCustomCssPath(filePath);
+    if (!checked.ok || checked.empty) {
       invalidateCustomCssCache();
       return '';
     }
-    const mtimeMs = fs.statSync(resolved).mtimeMs;
-    if (cache.filePath === resolved && cache.mtimeMs === mtimeMs) {
+    const mtimeMs = fs.statSync(checked.path).mtimeMs;
+    if (cache.filePath === checked.path && cache.mtimeMs === mtimeMs) {
       return cache.content;
     }
-    const content = fs.readFileSync(resolved, 'utf-8');
-    cache.filePath = resolved;
+    const content = readValidatedCss(checked.path);
+    cache.filePath = checked.path;
     cache.mtimeMs = mtimeMs;
     cache.content = content;
     return content;

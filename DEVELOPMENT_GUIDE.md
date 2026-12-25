@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | **3000** | `main.js` | `/overlay`, `/suite`, `/rehearsal`, `/suite-flags`, `/rehearsal/layout`, `/rehearsal/focus`, `/rehearsal-preview.js` |
 | **3001** | `main.js` WS | Discord RPC → OBS / デスクトップ |
-| **3002** | `youtube-chat-manager.js` | YouTube オーバーレイ + WS |
+| **3002** | `youtube-chat-manager.js` | YouTube オーバーレイ + WS。`?rehearsal` 付き接続はリハーサル専用 |
 | **3003** | `avatar-manager.js` | アバター + `/avatar/{slot}/{key}` |
 | **3920** | `remote-dashboard-server.js` | スマホダッシュボード（`remote.enabled` 時） |
 
@@ -58,6 +58,7 @@
 src/
 ├── main/
 │   ├── main.js                     # エントリ、HTTP/WS、IPC、トレイ
+│   ├── app-shutdown.js             # 終了処理。単一インスタンス取得後の quit だけが設定を保存する
 │   ├── preload.js                  # contextBridge ホワイトリスト
 │   ├── youtube-api.js              # InnerTube + Data API ポーラー
 │   ├── youtube-oauth-config.js     # OAuth Client ID の読込（env / local / bundled）
@@ -132,7 +133,7 @@ src/
 | `obs.wsHost` / `obs.wsPort` / `obs.wsPassword` | OBS WebSocket |
 | `remote.enabled` / `remote.port` | スマホダッシュボード |
 | `ui.themePreference` / `ui.accentPreset` | テーマ |
-| `customCssPath` | 全オーバーレイ共通 CSS |
+| `customCssPath` | 全オーバーレイ共通 CSS。読み込みは保存済みパスだけ。`.css` の通常ファイルで 1 MiB 以下 |
 
 レガシー `avatar.p1ImageClosed` 等は `migrateStoreToSlots` で移行後クリア。
 
@@ -159,6 +160,7 @@ src/
 
 - **認証:** 連携済みなら OAuth アクセストークンを優先。未連携なら保存済み `yt.apiKey`。同梱／`youtube-oauth.local.json` の API キーはチャット取得に渡していない
 - **起動時自動開始:** 機能 ON、`yt.videoId`、保存済みキーまたは連携があるとき。キーも連携も無いときは手動開始
+- **表示設定の反映:** `applySuiteFeatureFlags` は YouTube 表示 OFF のときだけポーラーを止める。レイアウト保存や表示 ON への復帰では取得を開始・再起動しない
 - **Data API v3:** `videos.list` で `liveChatId` を取得し、本線は `liveChatMessages.streamList`。stream が 3 回続けて失敗したら `liveChatMessages.list` へ切替。list の間隔は `pollingIntervalMillis` と設定の長い方
 - **InnerTube:** watch ページの `ytInitialData` → `live_chat/get_live_chat`。API キーは HTML の `INNERTUBE_API_KEY` を実行時取得（リポジトリに直書きしない）
 - 設定 UI: **チャット** タブ → `<details>` 詳細設定（`yt-chat-source`）
@@ -221,7 +223,7 @@ src/
 | 要素 | 実装 |
 | --- | --- |
 | URL | `GET /rehearsal` → `rehearsal-preview.html` + `rehearsal-preview.js` |
-| モック | `rehearsal-mock-feed.js` → `youtube-chat-manager` |
+| モック | `rehearsal-mock-feed.js` → YouTube オーバーレイの `?rehearsal` 接続だけ。本番の履歴・OBS・ログ・演出には入れない |
 | レイアウト取得 | `GET /rehearsal/layout` |
 | レイアウト保存 | `POST /rehearsal/layout` → `suite.obsLayout` |
 | 設定フォーカス | `POST /rehearsal/focus` → `focus-suite-layout-panel` IPC |
@@ -243,7 +245,10 @@ src/
 
 ### 4.8 スマホダッシュボード
 
-- `remote-dashboard-server.js`（既定 :3920）
+- `remote-dashboard-server.js`（既定 :3920、`remote.enabled` 時のみ）
+- HTTP は毎回 Bearer を検証する。認証済み WS は、個別切断・PIN 変更・期限切れ・無効化で閉じる
+- 無効化時はセッションをすべて失効し、listener 停止まで待つ。PIN だけの変更ではサーバーは落とさない
+- PIN / API の接続元はソケットアドレスだけを使う。`X-Forwarded-For` は見ない。PIN は 60 秒あたり 5 回、API は `/remote/auth` 以外で 60 秒あたり 100 回
 - ヘッダー + ボトムナビ（リモコン / チャット）
 - `remote-event-hub.js` で PC と同期
 
@@ -270,7 +275,7 @@ src/
 | `/rehearsal/layout` | GET/POST | レイアウト取得・部分更新 |
 | `/rehearsal/focus` | POST | 設定ウィンドウへパネルフォーカス |
 | `/rehearsal-preview.js` | GET | リハーサル UI スクリプト |
-| `/custom-css` | GET | カスタム CSS 配信 |
+| `/custom-css` | GET | 保存済みカスタム CSS。`.css`・通常ファイル・1 MiB 以下だけ配信 |
 
 ---
 
@@ -284,11 +289,26 @@ src/
 | ダッシュボード | `createDashboardWindow()` | `start-yt-poller`, `get-broadcast-timer`, セッションログ系 |
 | アバタープレビュー | `createAvatarPreviewWindow()` | `open-avatar-preview` |
 
+設定・ダッシュボード・オーバーレイを閉じてもアプリは終了しない。オーバーレイの閉じる操作は、終了中以外は非表示にする。トレイ常駐のまま `window-all-closed` では終了しない。
+
+トレイの「終了」、macOS の終了、単一インスタンス取得失敗は `app.quit()` から同じ終了処理へ入る。単一インスタンスを取れなかったプロセスは設定を書かずに終了する。取得できたプロセスはオーバーレイ位置を保存し、RPC、Discord HTTP/WS、YouTube、アバター、OBS、リモートを止める。リモート停止では残っている HTTP 接続も閉じる。そのあと進行中のセッションログを閉じ、`SimpleStore.flush()` を待ってから終了する。個々の失敗は記録して続行する。全体が 4000 ms を超えたら、セッションログ確定と flush を試してから `app.exit(0)` する。
+
 ### プッシュイベント（抜粋）
 
 `rpc-status-changed`, `yt-status-changed`, `yt-message`, `avatar-status-changed`, `avatar-config-changed`, `broadcast-timer-changed`, `suite-features-changed`, `suite-presets-changed`, `suite-layout-changed`, `focus-suite-layout-panel`, `session-log-changed`, `navigate-settings-tab`
 
 `open-settings-window` に `{ tab: 'overlay' }` 等。`SETTINGS_TAB_ALIASES` で旧名互換。
+
+### ローカルファイル IPC
+
+| チャネル | 送信元 | 読む / 書くパス |
+| --- | --- | --- |
+| `load-css-file` | オーバーレイ | 保存済み `customCssPath` だけ。呼び出し側のパスは無視 |
+| `save-settings` の `customCssPath` | 設定 | 空文字で解除。新規は CSS 参照ダイアログが返したパス、または保存済み同一パス |
+| `get-local-image-preview` | 設定 | 画像参照ダイアログ直後のパス、または保存済みアバター / リアクション / バッジ画像。拡張子・4 MiB・マジックバイトを確認 |
+| インポート / データスロット適用 | 設定 | 不正な CSS パスだけ捨て、既存パスを残す |
+
+画像プレビュー失敗時は設定画面でサムネイルを隠し、`file://` へは落とさない。アバター部品とバッジの保存パス検査はこの範囲外。
 
 ---
 

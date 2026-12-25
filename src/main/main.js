@@ -45,6 +45,7 @@ const { attachTray } = require('./tray');
 const { attachIpcHandlers } = require('./ipc-handlers');
 const { attachDiscordOverlayServer } = require('./discord-overlay-server');
 const { attachAppBridges } = require('./app-bridges');
+const { attachAppShutdown } = require('./app-shutdown');
 
 function readGitRevision() {
   try {
@@ -92,7 +93,6 @@ const ctx = {
   settingsWindow: null,
   dashboardWindow: null,
   rehearsalWindow: null,
-  rehearsalMockFeed: null,
   obsService: null,
   broadcastTimer: null,
   remoteHub: null,
@@ -110,6 +110,7 @@ const ctx = {
   ytOAuthManager: null,
   ytLiveResolver: null,
   ytChatStartCoordinator: null,
+  isAppQuitting: false,
   obsBridgeAttached: false,
   rpcBridgeAttached: false,
   ytBridgeAttached: false,
@@ -283,6 +284,18 @@ function ensureRemoteCore() {
         ctx.settingsWindow.webContents.send('remote-sessions-changed', list);
       }
     },
+    onSessionEnded: ({ sessionId, reason }) => {
+      ctx.remoteServer?.closeSocketsForSession(sessionId, {
+        error: reason === 'session expired' ? '認証が無効です' : 'セッションが無効です',
+        reason,
+      });
+    },
+    onAllSessionsEnded: ({ reason }) => {
+      ctx.remoteServer?.closeAllAuthenticatedSockets({
+        error: 'セッションが無効です',
+        reason,
+      });
+    },
   });
   ctx.remoteCoreReady = true;
 }
@@ -344,7 +357,13 @@ attachWindows(ctx);
 attachTray(ctx);
 attachIpcHandlers(ctx);
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
+let gotSingleInstanceLock = false;
+attachAppShutdown(ctx, {
+  app,
+  ownsInstance: () => gotSingleInstanceLock,
+});
+
+gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
@@ -486,15 +505,6 @@ if (gotSingleInstanceLock) {
 }
 
 app.on('window-all-closed', () => {});
-app.on('before-quit', () => {
-  ctx.rpcManager?.disconnect();
-  ctx.httpServer?.close();
-  ctx.wsServer?.close();
-  ctx.ytManager?.stopServer();
-  ctx.avatarManager?.stopServer();
-  ctx.obsService?.disconnect();
-  ctx.remoteServer?.stop();
-});
 if (gotSingleInstanceLock) {
   app.on('activate', () => {
     if (!ctx.isDesktopOverlayStartupEnabled()) return;

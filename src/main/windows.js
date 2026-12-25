@@ -3,7 +3,7 @@
 const { BrowserWindow } = require('electron');
 const path = require('path');
 const { APP_DISPLAY_NAME, SUITE_UI_WINDOW_OPTS } = require('./app-chrome');
-const RehearsalMockFeed = require('./rehearsal-mock-feed');
+const { shouldHideOverlayOnClose } = require('./app-shutdown');
 
 function attachWindows(ctx) {
 function createOverlayWindow() {
@@ -43,7 +43,11 @@ function createOverlayWindow() {
   ctx.overlayWindow.on('moved',   saveBounds);
   ctx.overlayWindow.on('resized', saveBounds);
 
-  ctx.overlayWindow.on('close',  (e) => { e.preventDefault(); ctx.overlayWindow.hide(); });
+  ctx.overlayWindow.on('close', (e) => {
+    if (!shouldHideOverlayOnClose(ctx.isAppQuitting)) return;
+    e.preventDefault();
+    ctx.overlayWindow.hide();
+  });
   ctx.overlayWindow.on('closed', ()  => { ctx.overlayWindow = null; });
 
   console.log('[Main] オーバーレイウィンドウ作成完了');
@@ -223,22 +227,12 @@ function createSettingsWindow(opts = {}) {
   });
 }
 
-function stopRehearsalMockFeed() {
-  if (ctx.rehearsalMockFeed) {
-    ctx.rehearsalMockFeed.stop();
-    ctx.rehearsalMockFeed = null;
-  }
-}
-
 async function startRehearsalPreviewServices() {
-  ctx.stopRehearsalMockFeed();
   ctx.ensureYtManager();
   const ytStarted = await ctx.ytManager.startServer();
   if (!ytStarted?.success) {
     return { success: false, error: ytStarted?.error || 'YouTube オーバーレイサーバーを起動できません' };
   }
-  ctx.rehearsalMockFeed = new RehearsalMockFeed(ctx.ytManager);
-  ctx.rehearsalMockFeed.start();
   const av = ctx.ensureAvatarManager();
   await av.startServer().catch((e) => {
     console.warn('[Rehearsal] アバターサーバー起動:', e?.message || e);
@@ -288,7 +282,6 @@ function createRehearsalPreviewWindow() {
     loadRehearsal();
     ctx.rehearsalWindow.on('closed', () => {
       ctx.rehearsalWindow = null;
-      ctx.stopRehearsalMockFeed();
     });
     return { success: true };
   });
@@ -325,7 +318,6 @@ function createAvatarPreviewWindow() {
   ctx.createDashboardWindow = createDashboardWindow;
   ctx.flushSettingsRendererMessages = flushSettingsRendererMessages;
   ctx.createSettingsWindow = createSettingsWindow;
-  ctx.stopRehearsalMockFeed = stopRehearsalMockFeed;
   ctx.startRehearsalPreviewServices = startRehearsalPreviewServices;
   ctx.fitRehearsalWindowZoom = fitRehearsalWindowZoom;
   ctx.wireRehearsalWindowChrome = wireRehearsalWindowChrome;

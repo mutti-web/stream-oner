@@ -105,6 +105,16 @@ class SimpleStore {
       .catch((e) => console.error('[Store] 保存エラー:', e.message));
   }
 
+  /** 保留中の保存が settings.json へ書き終わるまで待つ */
+  async flush() {
+    let pending = this._saveChain;
+    await pending;
+    while (pending !== this._saveChain) {
+      pending = this._saveChain;
+      await pending;
+    }
+  }
+
   _cleanupStaleTmpFiles(dir) {
     const base = path.basename(this.dataPath);
     let entries = [];
