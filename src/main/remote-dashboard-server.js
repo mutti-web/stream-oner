@@ -6,6 +6,9 @@ const path = require('path');
 const { WebSocketServer } = require('ws');
 const staticFileCache = require('./static-file-cache');
 
+/** snapshot 送信前に保留するイベント上限 */
+const WS_SNAPSHOT_HOLD_MAX = 120;
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -75,7 +78,7 @@ class RemoteDashboardServer {
     this._assetsDir = path.join(__dirname, '../../assets');
     this._server = null;
     this._wss = null;
-    /** @type {Map<import('ws').WebSocket, { token: string, sessionId: string }>} */
+    /** @type {Map<import('ws').WebSocket, { token: string, sessionId: string, awaitingSnapshot?: boolean, pendingEvents?: { channel: string, data: unknown }[] }>} */
     this._wsClients = new Map();
     this._removeHubSender = null;
     this._apiHits = new Map();
@@ -144,10 +147,37 @@ class RemoteDashboardServer {
         });
         continue;
       }
+      if (meta?.awaitingSnapshot) {
+        if (!Array.isArray(meta.pendingEvents)) meta.pendingEvents = [];
+        meta.pendingEvents.push({ channel, data });
+        if (meta.pendingEvents.length > WS_SNAPSHOT_HOLD_MAX) meta.pendingEvents.shift();
+        continue;
+      }
       if (ws.readyState === 1) {
         try { ws.send(payload); } catch (_) { /* ignore */ }
       }
     }
+  }
+
+  _releaseSnapshotHold(ws) {
+    const meta = this._wsClients.get(ws);
+    if (!meta) return;
+    if (!Array.isArray(meta.pendingEvents)) meta.pendingEvents = [];
+    // snapshot 送信後に保留分を順送りする。途中で増えた分も送り切ってから通常配信へ戻す
+    while (meta.pendingEvents.length) {
+      const pending = meta.pendingEvents.splice(0);
+      if (ws.readyState !== 1) {
+        meta.pendingEvents = [];
+        meta.awaitingSnapshot = false;
+        return;
+      }
+      for (const event of pending) {
+        try {
+          ws.send(JSON.stringify({ type: event.channel, data: event.data }));
+        } catch (_) { /* ignore */ }
+      }
+    }
+    meta.awaitingSnapshot = false;
   }
 
   _checkApiRate(ip) {
@@ -514,10 +544,31 @@ class RemoteDashboardServer {
               }
               authed = true;
               clearTimeout(authTimer);
-              this._wsClients.set(ws, { token: msg.token, sessionId: reg.session.sessionId });
+              this._wsClients.set(ws, {
+                token: msg.token,
+                sessionId: reg.session.sessionId,
+                awaitingSnapshot: true,
+                pendingEvents: [],
+              });
               ws.send(JSON.stringify({ type: 'auth-ok', sessionId: reg.session.sessionId }));
-              const state = await this._api.getState();
-              ws.send(JSON.stringify({ type: 'state-snapshot', data: state }));
+              try {
+                const state = await this._api.getState();
+                if (!this._wsClients.has(ws)) return;
+                if (!this._sessions.isTokenActive(msg.token)) {
+                  this._dropAuthenticatedSocket(ws, {
+                    error: '認証が無効です',
+                    reason: 'session expired',
+                  });
+                  return;
+                }
+                ws.send(JSON.stringify({ type: 'state-snapshot', data: state }));
+                this._releaseSnapshotHold(ws);
+              } catch (_) {
+                this._dropAuthenticatedSocket(ws, {
+                  error: '状態を取得できません',
+                  reason: 'snapshot failed',
+                });
+              }
               return;
             }
             if (!authed) {

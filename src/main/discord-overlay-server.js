@@ -9,6 +9,7 @@ const staticFileCache = require('./static-file-cache');
 const suiteLayout = require('./suite-layout');
 const customCss = require('./custom-css');
 const suitePorts = require('./suite-ports');
+const rehearsalEditAuth = require('./rehearsal-edit-auth');
 
 const SPEAKING_WS_THROTTLE_MS = 100;
 const WS_HEARTBEAT_MS = 30_000;
@@ -139,8 +140,21 @@ function notifySuiteLayoutChanged() {
   ctx.broadcastSuiteFeaturesChanged();
 }
 
+function rejectUnauthorizedRehearsalEdit(req, res) {
+  const auth = rehearsalEditAuth.authorizeRehearsalEdit(req, {
+    boundPort: ctx.activePorts.discordHttp,
+    token: ctx.rehearsalEditToken,
+  });
+  if (auth.ok) return false;
+  req.resume();
+  res.writeHead(auth.status);
+  res.end(auth.error);
+  return true;
+}
+
 function startHttpServer(port) {
   if (ctx.httpServer) return;
+  if (!ctx.rehearsalEditToken) ctx.rehearsalEditToken = rehearsalEditAuth.createToken();
 
   ctx.httpServer = http.createServer((req, res) => {
     const url = (req.url || '').split('?')[0];
@@ -151,8 +165,11 @@ function startHttpServer(port) {
           res.writeHead(404);
           res.end('obs-overlay.html not found');
         } else {
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-          res.end(data);
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+          });
+          res.end(suitePorts.injectDiscordWsPort(data, ctx.activePorts.discordWs));
         }
       });
       return;
@@ -166,9 +183,13 @@ function startHttpServer(port) {
           res.end('overlay html not found');
         } else {
           const isRehearsal = url === '/rehearsal';
-          const html = suiteLayout.injectLayoutIntoHtml(
-            data,
-            suiteLayout.getLayout(ctx.store),
+          const html = suitePorts.injectOverlayFramePorts(
+            suiteLayout.injectLayoutIntoHtml(
+              data,
+              suiteLayout.getLayout(ctx.store),
+              { rehearsal: isRehearsal },
+            ),
+            ctx.activePorts,
             { rehearsal: isRehearsal },
           );
           res.writeHead(200, {
@@ -205,6 +226,7 @@ function startHttpServer(port) {
     }
 
     if (url === '/rehearsal/layout' && req.method === 'POST') {
+      if (rejectUnauthorizedRehearsalEdit(req, res)) return;
       ctx.readHttpJsonBody(req).then((body) => {
         const panel = String(body.panel || '');
         const patch = body.layout;
@@ -227,6 +249,7 @@ function startHttpServer(port) {
     }
 
     if (url === '/rehearsal/focus' && req.method === 'POST') {
+      if (rejectUnauthorizedRehearsalEdit(req, res)) return;
       ctx.readHttpJsonBody(req).then((body) => {
         const panel = String(body.panel || '');
         const map = { discord: 'suite-layout-discord', youtube: 'suite-layout-youtube', avatar: 'suite-layout-avatar' };

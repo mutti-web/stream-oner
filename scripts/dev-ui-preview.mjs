@@ -19,6 +19,8 @@ const REMOTE = path.join(ROOT, 'src/remote');
 const ASSETS = path.join(ROOT, 'assets');
 const PORT = Number(process.env.UI_PREVIEW_PORT) || 5190;
 const suiteLayout = require(path.join(ROOT, 'src/main/suite-layout.js'));
+const rehearsalEditAuth = require(path.join(ROOT, 'src/main/rehearsal-edit-auth.js'));
+const PREVIEW_EDIT_TOKEN = rehearsalEditAuth.createToken();
 const PREVIEW_LAYOUT_PATH = path.join(RENDERER, 'dev/preview-obs-layout.json');
 const REHEARSAL_HTML = path.join(RENDERER, 'rehearsal-preview.html');
 const OVERLAY_PLACEHOLDER_HTML = path.join(RENDERER, 'dev/rehearsal-overlay-placeholder.html');
@@ -263,8 +265,17 @@ function injectPreviewScripts(html, { obsLayout } = {}) {
   return html.replace('<head>', `<head>\n  ${tags}`);
 }
 
+function rewritePreviewOverlayFrames(html) {
+  return html
+    .replace(/(id="layer-discord"[^>]*\ssrc=")[^"]*(")/, '$1/dev/overlay/discord$2')
+    .replace(/(id="layer-youtube"[^>]*\ssrc=")[^"]*(")/, '$1/dev/overlay/youtube?rehearsal=1$2')
+    .replace(/(id="layer-avatar"[^>]*\ssrc=")[^"]*(")/, '$1/dev/overlay/avatar$2');
+}
+
 function injectRehearsalPreview(html) {
-  let out = suiteLayout.injectLayoutIntoHtml(html, previewObsLayout, { rehearsal: true });
+  let out = rewritePreviewOverlayFrames(
+    suiteLayout.injectLayoutIntoHtml(html, previewObsLayout, { rehearsal: true }),
+  );
   const boot = [
     '<script>window.__UI_PREVIEW__=true;</script>',
     '<style>',
@@ -327,6 +338,18 @@ function buildOverlayPlaceholder(panel) {
     .replaceAll('__PANEL_SCRIPT__', script);
 }
 
+function rejectUnauthorizedPreviewEdit(req, res) {
+  const auth = rehearsalEditAuth.authorizeRehearsalEdit(req, {
+    boundPort: PORT,
+    token: PREVIEW_EDIT_TOKEN,
+  });
+  if (auth.ok) return false;
+  req.resume();
+  res.writeHead(auth.status);
+  res.end(auth.error);
+  return true;
+}
+
 async function handleRehearsalApi(req, res, urlPath) {
   if (urlPath === '/rehearsal/layout' && req.method === 'GET') {
     sendJson(res, 200, previewObsLayout);
@@ -334,6 +357,7 @@ async function handleRehearsalApi(req, res, urlPath) {
   }
 
   if (urlPath === '/rehearsal/layout' && req.method === 'POST') {
+    if (rejectUnauthorizedPreviewEdit(req, res)) return true;
     try {
       const body = JSON.parse(await readBody(req) || '{}');
       const panel = String(body.panel || '');
@@ -351,6 +375,7 @@ async function handleRehearsalApi(req, res, urlPath) {
   }
 
   if (urlPath === '/rehearsal/focus' && req.method === 'POST') {
+    if (rejectUnauthorizedPreviewEdit(req, res)) return true;
     sendJson(res, 200, { success: true, preview: true });
     return true;
   }
@@ -681,6 +706,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+      'Set-Cookie': rehearsalEditAuth.cookieHeader(PREVIEW_EDIT_TOKEN),
     });
     res.end(html);
     return;

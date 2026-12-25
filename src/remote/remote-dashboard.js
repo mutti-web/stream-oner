@@ -13,6 +13,9 @@ let ws = null;
 let clockTimer = null;
 let actorToastTimer = null;
 const chatItems = [];
+const pendingLiveChat = [];
+let awaitingCanonicalChat = false;
+let chatSyncEpoch = 0;
 const pinnedIds = new Set();
 const CHAT_LIMIT_FALLBACK = 500;
 
@@ -396,7 +399,7 @@ function syncPinnedIds(list = []) {
   });
 }
 
-function applyState(s) {
+function applyState(s, opts = {}) {
   state = s;
   if (s.ui) applyUiTheme(s.ui);
   applyObsScene();
@@ -411,7 +414,9 @@ function applyState(s) {
   renderSessionHighlights(s.lastSessionLog || null);
   syncPinnedIds(s.pinned || []);
   renderPins(s.pinned || []);
-  if (Array.isArray(s.recentMessages)) replaceChat(s.recentMessages);
+  if (opts.applyChat !== false && Array.isArray(s.recentMessages)) {
+    replaceChat(s.recentMessages, { authoritative: true });
+  }
   if (s.videoAutofill) applyVideoAutofill(s.videoAutofill);
   updateMenuBadges();
   updateOnAir();
@@ -604,6 +609,10 @@ function removeChat(payload) {
   const id = payload?.id ? String(payload.id) : '';
   const authorId = payload?.authorId ? String(payload.authorId) : '';
   if (!id && !authorId) return;
+  for (let i = pendingLiveChat.length - 1; i >= 0; i -= 1) {
+    const m = pendingLiveChat[i];
+    if ((id && m.id === id) || (authorId && m.author?.id === authorId)) pendingLiveChat.splice(i, 1);
+  }
   for (let i = chatItems.length - 1; i >= 0; i -= 1) {
     const m = chatItems[i];
     if ((id && m.id === id) || (authorId && m.author?.id === authorId)) chatItems.splice(i, 1);
@@ -615,8 +624,30 @@ function removeChat(payload) {
   });
 }
 
+function clearChatView() {
+  chatItems.length = 0;
+  pendingLiveChat.length = 0;
+  const listEl = $('chat-list');
+  if (listEl) listEl.innerHTML = '';
+}
+
+function beginChatSync() {
+  chatSyncEpoch += 1;
+  clearChatView();
+  awaitingCanonicalChat = true;
+}
+
+function httpChatStillAuthoritative(startedEpoch) {
+  if (!token || startedEpoch !== chatSyncEpoch) return false;
+  return window.DashboardChat.httpChatIsAuthoritative(ws ? ws.readyState : 3);
+}
+
 function appendChat(msg) {
   if (!msg) return;
+  if (awaitingCanonicalChat) {
+    pendingLiveChat.push(msg);
+    return;
+  }
   if (!msg.isMembershipEvent && !msg.superChat && !msg.gift && !msg.sticker && !msg.isSystemEvent && !String(msg.text || '').trim()) return;
   const cap = chatCap();
   const list = $('chat-list');
@@ -639,15 +670,18 @@ function appendChat(msg) {
   }
 }
 
-/** 本体の直近コメント（古い順）で一覧を置き換える。接続後に届いた分は残す。 */
-function replaceChat(list) {
+/** 正本の直近コメントで一覧を置き換える。正本待ちのライブだけ後から足す。 */
+function replaceChat(list, opts = {}) {
   const cap = chatCap();
-  const merged = window.DashboardChat.mergeChatSnapshot(list, chatItems, cap);
+  const pending = awaitingCanonicalChat ? pendingLiveChat.splice(0) : [];
+  const merged = window.DashboardChat.applyAuthoritativeChat(list, pending, cap);
   chatItems.length = 0;
   const listEl = $('chat-list');
   if (listEl) listEl.innerHTML = '';
+  awaitingCanonicalChat = false;
   for (const msg of merged.snapshot) appendChat(msg);
-  for (const msg of merged.extras.slice().reverse()) appendChat(msg);
+  for (const msg of merged.extras) appendChat(msg);
+  if (opts.authoritative) awaitingCanonicalChat = false;
 }
 
 function setActiveTab(tab) {
@@ -672,6 +706,7 @@ function connectWs() {
     try { ws.close(); } catch (_) { /* ignore */ }
     ws = null;
   }
+  beginChatSync();
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${proto}//${location.host}/remote/ws`);
   ws.onopen = () => {
@@ -819,7 +854,8 @@ function handleWs(msg) {
       removeChat(msg.data);
       break;
     case 'yt-chat-resync':
-      replaceChat(Array.isArray(msg.data) ? msg.data : []);
+      pendingLiveChat.length = 0;
+      replaceChat(Array.isArray(msg.data) ? msg.data : [], { authoritative: true });
       break;
     case 'yt-video-autofill':
       applyVideoAutofill(msg.data);
@@ -874,9 +910,10 @@ async function refreshScenes() {
 }
 
 async function loadInitial() {
+  const startedEpoch = chatSyncEpoch;
   const r = await api('/remote/state');
   if (!r.success) throw new Error(r.error || '状態取得失敗');
-  applyState(r.state);
+  applyState(r.state, { applyChat: httpChatStillAuthoritative(startedEpoch) });
   await refreshScenes();
 }
 
@@ -897,6 +934,9 @@ function logout() {
   localStorage.removeItem(TOKEN_KEY);
   if (ws) try { ws.close(); } catch (_) { /* ignore */ }
   ws = null;
+  chatSyncEpoch += 1;
+  clearChatView();
+  awaitingCanonicalChat = false;
   if (clockTimer) clearInterval(clockTimer);
   $('app-screen').hidden = true;
   $('login-screen').hidden = false;

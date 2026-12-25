@@ -21,7 +21,12 @@
   function overlaySrc(panel) {
     const ts = Date.now();
     if (IS_UI_PREVIEW) return `/dev/overlay/${panel}?rehearsal=${ts}`;
-    const ports = { discord: 3000, youtube: 3002, avatar: 3003 };
+    const injected = window.__SUITE_OBS_PORTS__ || {};
+    const ports = {
+      discord: Number(injected.discordHttp) || 3000,
+      youtube: Number(injected.youtube) || 3002,
+      avatar: Number(injected.avatar) || 3003,
+    };
     return `http://127.0.0.1:${ports[panel]}/overlay?rehearsal=${ts}`;
   }
 

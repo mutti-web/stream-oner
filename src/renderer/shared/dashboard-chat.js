@@ -71,6 +71,34 @@
     return { snapshot, extras: extraKept };
   }
 
+  /**
+   * 正本の直近コメントに、正本より後に届いたライブだけを足す。
+   * pending は到着順（古い順）。
+   */
+  function applyAuthoritativeChat(incoming, pending, cap) {
+    const snapshot = capOldestFirst(uniqueMessagesById(incoming), cap);
+    const seen = new Set(snapshot.map((m) => m?.id).filter(Boolean).map(String));
+    const extras = [];
+    for (const msg of Array.isArray(pending) ? pending : []) {
+      if (!msg || typeof msg !== 'object') continue;
+      if (msg.id) {
+        const id = String(msg.id);
+        if (seen.has(id)) continue;
+        seen.add(id);
+      }
+      extras.push(msg);
+    }
+    return { snapshot, extras };
+  }
+
+  /**
+   * HTTP 初期状態のチャットは、WS 接続前だけ正本にする。
+   * CONNECTING / OPEN のあとに届いた HTTP は、適用済み snapshot を上書きしない。
+   */
+  function httpChatIsAuthoritative(wsReadyState) {
+    return wsReadyState !== 0 && wsReadyState !== 1;
+  }
+
   function formatRemoteActionToast(data = {}) {
     const who = String(data.deviceLabel || 'リモート').trim() || 'リモート';
     const base = REMOTE_ACTION_LABELS[data.action] || '操作を実行';
@@ -105,6 +133,8 @@
     uniqueMessagesById,
     capOldestFirst,
     mergeChatSnapshot,
+    applyAuthoritativeChat,
+    httpChatIsAuthoritative,
     formatRemoteActionToast,
     takeAutofillSeq,
   };

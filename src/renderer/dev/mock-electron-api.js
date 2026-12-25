@@ -220,6 +220,7 @@
       obsWsPort: 4455,
       hasObsWsPassword: true,
       suiteObsPorts: { discordHttp: 3000, discordWs: 3001, youtube: 3002, avatar: 3003 },
+      suiteObsBoundPorts: { discordHttp: 3000, discordWs: 3001, youtube: 3002, avatar: 3003 },
       remoteLanPreferredAddress: '',
       remoteLanCandidates: [
         { interfaceName: 'en0', address: '192.168.1.42' },

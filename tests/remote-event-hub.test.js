@@ -40,6 +40,19 @@ describe('RemoteEventHub chat throttle', () => {
     assert.equal(remote[max - 1][1].id, String(max + 4));
   });
 
+  it('drops queued remote chat when the buffer is cleared', () => {
+    const hub = new RemoteEventHub();
+    const dash = [];
+    const remote = [];
+    hub.setDashboardSender((ch, data) => dash.push([ch, data]));
+    hub.addRemoteSender((ch, data) => remote.push([ch, data]));
+    hub.publish('yt-message', { id: 'old' });
+    hub.publish('yt-chat-resync', []);
+    hub.flushRemoteChatNow();
+    assert.deepEqual(dash.map((item) => item[0]), ['yt-message', 'yt-chat-resync']);
+    assert.deepEqual(remote, [['yt-chat-resync', []]]);
+  });
+
   it('flushes queued chat before a deletion so a removed comment is not re-shown', () => {
     const hub = new RemoteEventHub();
     const remote = [];

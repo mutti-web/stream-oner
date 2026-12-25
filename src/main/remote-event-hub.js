@@ -85,10 +85,21 @@ class RemoteEventHub extends EventEmitter {
       } else {
         // 削除がバッチ待ちの本文より先に届くと、消したコメントが再表示される
         if (channel === 'yt-message-deleted') this.flushRemoteChatNow();
+        // クリア後に旧コメントを後送りしない
+        if (channel === 'yt-chat-resync') this.dropRemoteChatQueue();
         this._sendRemote(channel, data);
       }
     }
     this.emit('published', channel, data);
+  }
+
+  /** バッファクリア後に、未送信の旧コメントをリモートへ出さない */
+  dropRemoteChatQueue() {
+    if (this._remoteChatTimer) {
+      clearTimeout(this._remoteChatTimer);
+      this._remoteChatTimer = null;
+    }
+    this._remoteChatQueue = [];
   }
 
   /** テスト用: 待ち中のチャットを即 flush */

@@ -23,7 +23,7 @@
 
 ### ポート
 
-起動前に `port-utils.isPortAvailable` で確認。使用中なら bind しない。
+起動前に `port-utils.isPortAvailable` で確認。使用中なら bind しない。表の番号は既定値。実行中の配信 URL と iframe / Discord WS は、このプロセスが待ち受けているポートを使う。`suite.ports.*` の保存は次回起動用で、再起動まで待ち受けは変わらない。`/suite` と `/rehearsal` は iframe の `src` を注入し、Discord OBS の `/overlay` は `WS_URL` を注入する。
 
 | ポート | モジュール | 用途 |
 | --- | --- | --- |
@@ -122,6 +122,7 @@ src/
 | --- | --- |
 | `suite.discordEnabled` / `suite.youtubeEnabled` | 機能 ON/OFF |
 | `suite.obsLayout` | 統合 OBS iframe 配置（`suite-layout.js`） |
+| `suite.ports.*` | OBS HTTP/WS ポート。保存値は次回起動用。実行中の URL は待ち受けポート |
 | `suite.presets` | データスロット v3（`data-slot-1`〜`3`） |
 | `yt.videoId` / `yt.apiKey` | YouTube 動画・API キー |
 | `yt.chatSource` | `auto` / `innertube` / `dataapi`（`youtube-api.js`） |
@@ -224,9 +225,9 @@ src/
 | --- | --- |
 | URL | `GET /rehearsal` → `rehearsal-preview.html` + `rehearsal-preview.js` |
 | モック | `rehearsal-mock-feed.js` → YouTube オーバーレイの `?rehearsal` 接続だけ。本番の履歴・OBS・ログ・演出には入れない |
-| レイアウト取得 | `GET /rehearsal/layout` |
-| レイアウト保存 | `POST /rehearsal/layout` → `suite.obsLayout` |
-| 設定フォーカス | `POST /rehearsal/focus` → `focus-suite-layout-panel` IPC |
+| レイアウト取得 | `GET /rehearsal/layout`（無認証。OBS 閲覧と同じ読み取り） |
+| レイアウト保存 | `POST /rehearsal/layout` → `suite.obsLayout`。Host / Origin とリハーサル編集 Cookie が必要。本番の `GET /rehearsal` は Cookie を付けない |
+| 設定フォーカス | `POST /rehearsal/focus` → `focus-suite-layout-panel` IPC。保存と同じ認可。Cookie は Electron のリハーサル窓を開くときに付与する |
 | 双方向同期 | 設定変更 → リハーサルが 1.5 秒ポーリング。編集中は操作中・選択中パネルを除き反映。ドラッグ保存 → `suite-layout-changed` IPC |
 
 ### 4.6 データスロット（`suite-presets.js`）
@@ -251,6 +252,9 @@ src/
 - PIN / API の接続元はソケットアドレスだけを使う。`X-Forwarded-For` は見ない。PIN は 60 秒あたり 5 回、API は `/remote/auth` 以外で 60 秒あたり 100 回
 - ヘッダー + ボトムナビ（リモコン / チャット）
 - `remote-event-hub.js` で PC と同期
+- スマホのチャット一覧は、HTTP 状態・WS `state-snapshot`・`yt-chat-resync` を正本として置き換える。空の再同期では一覧を空にする
+- 再接続と再ログインでは前回一覧を捨てる。WS 接続後に遅れて届いた HTTP `recentMessages` では一覧を置き換えない
+- 認証直後から snapshot 送信までは、その端末への配信を保留する。`yt-chat-resync` のときは未送信のリモートチャットを捨てる
 
 ### 4.9 パフォーマンス
 
@@ -264,7 +268,7 @@ src/
 
 ---
 
-## 5. HTTP API（:3000）
+## 5. HTTP API（既定 :3000）
 
 | パス | メソッド | 用途 |
 | --- | --- | --- |
@@ -272,8 +276,8 @@ src/
 | `/suite` | GET | 統合 OBS（レイアウト CSS 注入） |
 | `/rehearsal` | GET | リハーサル（host 用 CSS 注入） |
 | `/suite-flags` | GET | `{ discordEnabled, youtubeEnabled, avatarEnabled }` |
-| `/rehearsal/layout` | GET/POST | レイアウト取得・部分更新 |
-| `/rehearsal/focus` | POST | 設定ウィンドウへパネルフォーカス |
+| `/rehearsal/layout` | GET/POST | GET は無認証。POST は Host / Origin と `streamoner_rehearsal_edit` Cookie。不一致は 403 / 401、JSON 以外は 415 |
+| `/rehearsal/focus` | POST | 設定ウィンドウへパネルフォーカス。layout POST と同じ認可 |
 | `/rehearsal-preview.js` | GET | リハーサル UI スクリプト |
 | `/custom-css` | GET | 保存済みカスタム CSS。`.css`・通常ファイル・1 MiB 以下だけ配信 |
 
@@ -298,6 +302,8 @@ src/
 `rpc-status-changed`, `yt-status-changed`, `yt-message`, `avatar-status-changed`, `avatar-config-changed`, `broadcast-timer-changed`, `suite-features-changed`, `suite-presets-changed`, `suite-layout-changed`, `focus-suite-layout-panel`, `session-log-changed`, `navigate-settings-tab`
 
 `open-settings-window` に `{ tab: 'overlay' }` 等。`SETTINGS_TAB_ALIASES` で旧名互換。
+
+`get-settings.suiteObsPorts` は保存済みポート、`suiteObsBoundPorts` はこのプロセスの待ち受けポート。`get-suite-features.combinedObsUrl` と `suiteObsPorts` は待ち受けポートを返す。
 
 ### ローカルファイル IPC
 

@@ -2,6 +2,8 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const suiteLayout = require('../src/main/suite-layout.js');
 const suitePorts = require('../src/main/suite-ports.js');
@@ -37,6 +39,29 @@ describe('suite-ports', () => {
       get: (k) => (k === 'suite.ports.youtube' ? 80 : undefined),
     });
     assert.equal(p.youtube, 1024);
+  });
+
+  it('injects bound ports into suite and rehearsal frames', () => {
+    const ports = { discordHttp: 34100, discordWs: 34101, youtube: 34102, avatar: 34103 };
+    const suite = fs.readFileSync(path.join(__dirname, '../src/renderer/suite-combined-overlay.html'), 'utf8');
+    const rehearsal = fs.readFileSync(path.join(__dirname, '../src/renderer/rehearsal-preview.html'), 'utf8');
+    const suiteOut = suitePorts.injectOverlayFramePorts(suite, ports);
+    const rehearsalOut = suitePorts.injectOverlayFramePorts(rehearsal, ports, { rehearsal: true });
+
+    assert.match(suiteOut, /id="layer-discord"[^>]*src="http:\/\/127\.0\.0\.1:34100\/overlay"/);
+    assert.match(suiteOut, /id="layer-youtube"[^>]*src="http:\/\/127\.0\.0\.1:34102\/overlay"/);
+    assert.doesNotMatch(suiteOut, /layer-youtube"[^>]*rehearsal=1/);
+    assert.match(suiteOut, /id="layer-avatar"[^>]*src="http:\/\/127\.0\.0\.1:34103\/overlay"/);
+
+    assert.match(rehearsalOut, /id="layer-youtube"[^>]*src="http:\/\/127\.0\.0\.1:34102\/overlay\?rehearsal=1"/);
+    assert.match(rehearsalOut, /window\.__SUITE_OBS_PORTS__=\{"discordHttp":34100,"youtube":34102,"avatar":34103\}/);
+  });
+
+  it('injects the Discord overlay WebSocket port', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../src/renderer/obs-overlay.html'), 'utf8');
+    const out = suitePorts.injectDiscordWsPort(html, 34101);
+    assert.match(out, /const WS_URL = 'ws:\/\/127\.0\.0\.1:34101';/);
+    assert.doesNotMatch(out, /ws:\/\/127\.0\.0\.1:3001/);
   });
 });
 

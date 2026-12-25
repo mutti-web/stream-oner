@@ -404,7 +404,8 @@ function setupIpcHandlers() {
     themePreference:  ctx.store.get(ctx.THEME_PREF_STORE_KEY, 'system'),
     accentPreset:     ctx.store.get(ctx.ACCENT_PREF_STORE_KEY, 'default'),
     obsUrl:           `http://127.0.0.1:${ctx.activePorts.discordHttp}/overlay`,
-    suiteObsPorts:    { ...ctx.activePorts },
+    suiteObsPorts:    suitePorts.getSuitePorts(ctx.store),
+    suiteObsBoundPorts: { ...ctx.activePorts },
     remoteLanPreferredAddress: String(ctx.store.get(REMOTE_K.lanPreferredAddress, '') || ''),
     remoteLanCandidates: listLanIPv4Candidates(),
     obsWsHost:        ctx.store.get('obs.wsHost', '127.0.0.1'),
@@ -492,7 +493,6 @@ function setupIpcHandlers() {
       }
       if (settings.suiteObsPorts && typeof settings.suiteObsPorts === 'object') {
         suitePorts.saveSuitePorts(ctx.store, settings.suiteObsPorts);
-        ctx.activePorts = suitePorts.getSuitePorts(ctx.store);
       }
       if (settings.remotePin) {
         ctx.ensureRemoteCore();
@@ -576,7 +576,7 @@ function setupIpcHandlers() {
 
   // YouTube チャット
   ipcMain.handle('get-yt-config', () => ({
-    ...(ctx.ytManager?.getConfig() ?? { obsUrl: 'http://127.0.0.1:3002/overlay' }),
+    ...(ctx.ytManager?.getConfig() ?? { obsUrl: `http://127.0.0.1:${ctx.activePorts.youtube}/overlay` }),
     ...ctx.ensureSessionLogManager().getConfig(),
   }));
   ipcMain.handle('save-yt-config', (event, settings) => {
@@ -698,7 +698,7 @@ function setupIpcHandlers() {
     return r;
   });
   ipcMain.handle('get-avatar-config', () =>
-    ctx.avatarManager?.getConfig() ?? { obsUrl: 'http://127.0.0.1:3003/overlay' });
+    ctx.avatarManager?.getConfig() ?? { obsUrl: `http://127.0.0.1:${ctx.activePorts.avatar}/overlay` });
   ipcMain.handle('save-avatar-config', async (event, settings) => {
     try {
       return await ctx.avatarManager?.saveConfig(settings) ?? { success: false, error: 'AvatarManager 未初期化' };

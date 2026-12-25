@@ -38,7 +38,10 @@ async function initYoutube() {
   setMdFieldValue(document.getElementById('yt-session-lag'), String(Math.round((cfg.sessionLogLagOffsetMs || 0) / 1000)));
   setMdFieldValue(document.getElementById('yt-session-max-sessions'), String(cfg.sessionLogMaxSessions ?? 30));
   setMdFieldValue(document.getElementById('yt-session-max-days'), String(cfg.sessionLogMaxDays ?? 90));
-  setMdFieldValue(document.getElementById('yt-obs-url'), cfg.obsUrl || 'http://127.0.0.1:3002/overlay');
+  const ytPort = settingsSnapshot?.suiteObsBoundPorts?.youtube
+    || settingsSnapshot?.suiteObsPorts?.youtube
+    || 3002;
+  setMdFieldValue(document.getElementById('yt-obs-url'), cfg.obsUrl || `http://127.0.0.1:${ytPort}/overlay`);
   const keyHint = document.getElementById('yt-key-hint');
   keyHint.textContent = cfg.hasApiKey ? 'API キーは保存済みです' : '';
   const st = await api.getYtStatus().catch(() => ({ pollerRunning: false }));

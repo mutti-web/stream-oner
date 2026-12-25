@@ -41,7 +41,7 @@ const debouncedSuitePorts = debounce(async () => {
   const r = await api.saveSettings({ suiteObsPorts: buildSuiteObsPortsPayload() }).catch((e) => ({ success: false, error: e.message }));
   if (r.success) {
     showFb('integration-fb', 'ポート設定を保存しました。反映にはアプリの再起動が必要です。');
-    updateSuiteObsUrlFields(buildSuiteObsPortsPayload());
+    updateSuiteObsUrlFields(boundSuiteObsPorts());
   } else {
     showFb('integration-fb', '保存エラー: ' + (r.error || ''), 'err');
   }
@@ -142,9 +142,14 @@ async function syncSuiteFeaturesFromStore(opts = {}) {
   if (opts.refreshChecklist) refreshSetupChecklist({ immediate: true, detectObs: true });
 }
 
+function boundSuiteObsPorts() {
+  return settingsSnapshot?.suiteObsBoundPorts
+    || settingsSnapshot?.suiteObsPorts
+    || SUITE_PORT_DEFAULTS;
+}
+
 function initSuiteObsUrls() {
-  const ports = settingsSnapshot?.suiteObsPorts || SUITE_PORT_DEFAULTS;
-  updateSuiteObsUrlFields(ports);
+  updateSuiteObsUrlFields(boundSuiteObsPorts());
 }
 
 async function initSuiteFeatures() {

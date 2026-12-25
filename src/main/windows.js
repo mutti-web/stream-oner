@@ -4,6 +4,7 @@ const { BrowserWindow } = require('electron');
 const path = require('path');
 const { APP_DISPLAY_NAME, SUITE_UI_WINDOW_OPTS } = require('./app-chrome');
 const { shouldHideOverlayOnClose } = require('./app-shutdown');
+const rehearsalEditAuth = require('./rehearsal-edit-auth');
 
 function attachWindows(ctx) {
 function createOverlayWindow() {
@@ -255,18 +256,34 @@ function wireRehearsalWindowChrome(win) {
   win.on('resize', refit);
 }
 
+async function grantRehearsalEditAccess(win) {
+  const token = ctx.rehearsalEditToken;
+  const port = ctx.activePorts.discordHttp;
+  if (!token) throw new Error('リハーサル編集トークンがありません');
+  await win.webContents.session.cookies.set({
+    url: `http://127.0.0.1:${port}/`,
+    name: rehearsalEditAuth.COOKIE_NAME,
+    value: token,
+    path: '/',
+    httpOnly: true,
+    sameSite: 'strict',
+  });
+}
+
 function createRehearsalPreviewWindow() {
-  return ctx.startRehearsalPreviewServices().then((prep) => {
+  return ctx.startRehearsalPreviewServices().then(async (prep) => {
     if (!prep.success) return prep;
 
-    const loadRehearsal = () => {
+    const loadRehearsal = async () => {
       if (!ctx.rehearsalWindow || ctx.rehearsalWindow.isDestroyed()) return;
-      ctx.rehearsalWindow.loadURL(`http://127.0.0.1:${ctx.activePorts.discordHttp}/rehearsal?ts=${Date.now()}`);
+      await grantRehearsalEditAccess(ctx.rehearsalWindow);
+      if (!ctx.rehearsalWindow || ctx.rehearsalWindow.isDestroyed()) return;
+      await ctx.rehearsalWindow.loadURL(`http://127.0.0.1:${ctx.activePorts.discordHttp}/rehearsal?ts=${Date.now()}`);
     };
 
     if (ctx.rehearsalWindow && !ctx.rehearsalWindow.isDestroyed()) {
       ctx.rehearsalWindow.focus();
-      loadRehearsal();
+      await loadRehearsal();
       return { success: true };
     }
 
@@ -279,10 +296,17 @@ function createRehearsalPreviewWindow() {
       webPreferences: { nodeIntegration: false, contextIsolation: true },
     });
     ctx.wireRehearsalWindowChrome(ctx.rehearsalWindow);
-    loadRehearsal();
     ctx.rehearsalWindow.on('closed', () => {
       ctx.rehearsalWindow = null;
     });
+    try {
+      await loadRehearsal();
+    } catch (e) {
+      if (ctx.rehearsalWindow && !ctx.rehearsalWindow.isDestroyed()) {
+        ctx.rehearsalWindow.close();
+      }
+      return { success: false, error: e?.message || 'リハーサルを開けません' };
+    }
     return { success: true };
   });
 }
@@ -294,7 +318,7 @@ function createAvatarPreviewWindow() {
   }
   const st = ctx.avatarManager?.getStatus();
   if (!st?.serverRunning) {
-    return { success: false, error: 'アバターサーバーが起動していません（ポート3003）' };
+    return { success: false, error: `アバターサーバーが起動していません（ポート${ctx.activePorts.avatar}）` };
   }
   ctx.avatarPreviewWindow = new BrowserWindow({
     width: 960,

@@ -70,6 +70,55 @@ function saveSuitePorts(store, patch) {
  * @param {string[]} conflictLines
  * @param {SuitePorts} ports
  */
+function overlayHttpUrl(port, fallback, query = '') {
+  const n = clampPort(port, fallback);
+  return `http://127.0.0.1:${n}/overlay${query}`;
+}
+
+function replaceIframeSrc(html, id, src) {
+  const pattern = new RegExp(`(id="${id}"[^>]*\\ssrc=")[^"]*(")`);
+  if (!pattern.test(html)) return html;
+  return html.replace(pattern, `$1${src}$2`);
+}
+
+/**
+ * /suite と /rehearsal の iframe を、このプロセスが待ち受けているポートへ向ける。
+ * @param {string} html
+ * @param {SuitePorts} ports
+ * @param {{ rehearsal?: boolean }} [opts]
+ */
+function injectOverlayFramePorts(html, ports, opts = {}) {
+  const p = ports || DEFAULT_PORTS;
+  const rehearsal = !!opts.rehearsal;
+  let out = replaceIframeSrc(html, 'layer-discord', overlayHttpUrl(p.discordHttp, DEFAULT_PORTS.discordHttp));
+  out = replaceIframeSrc(
+    out,
+    'layer-youtube',
+    overlayHttpUrl(p.youtube, DEFAULT_PORTS.youtube, rehearsal ? '?rehearsal=1' : ''),
+  );
+  out = replaceIframeSrc(out, 'layer-avatar', overlayHttpUrl(p.avatar, DEFAULT_PORTS.avatar));
+  if (!rehearsal) return out;
+  const boot = `<script>window.__SUITE_OBS_PORTS__=${JSON.stringify({
+    discordHttp: clampPort(p.discordHttp, DEFAULT_PORTS.discordHttp),
+    youtube: clampPort(p.youtube, DEFAULT_PORTS.youtube),
+    avatar: clampPort(p.avatar, DEFAULT_PORTS.avatar),
+  })};</script>`;
+  return out.replace('<head>', `<head>\n  ${boot}`);
+}
+
+/**
+ * Discord OBS ページの WebSocket 先を待ち受けポートへ合わせる。
+ * @param {string} html
+ * @param {number} discordWs
+ */
+function injectDiscordWsPort(html, discordWs) {
+  const port = clampPort(discordWs, DEFAULT_PORTS.discordWs);
+  return html.replace(
+    /const WS_URL = 'ws:\/\/127\.0\.0\.1:\d+';/,
+    `const WS_URL = 'ws://127.0.0.1:${port}';`,
+  );
+}
+
 function formatPortConflictDetail(conflictLines, ports) {
   const p = ports || DEFAULT_PORTS;
   return (
@@ -89,4 +138,6 @@ module.exports = {
   getSuitePorts,
   saveSuitePorts,
   formatPortConflictDetail,
+  injectOverlayFramePorts,
+  injectDiscordWsPort,
 };

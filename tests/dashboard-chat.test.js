@@ -6,6 +6,8 @@ const {
   uniqueMessagesById,
   capOldestFirst,
   mergeChatSnapshot,
+  applyAuthoritativeChat,
+  httpChatIsAuthoritative,
   takeAutofillSeq,
   formatRemoteActionToast,
   clampDashboardChatLimit,
@@ -34,6 +36,27 @@ describe('dashboard-chat shared helpers', () => {
     );
     assert.deepEqual(snapshot.map((m) => m.id), ['a', 'b']);
     assert.deepEqual(extras.map((m) => m.id), ['c']);
+  });
+
+  it('replaces chat from an authoritative snapshot and keeps only later live ids', () => {
+    const cleared = applyAuthoritativeChat([], [], 50);
+    assert.deepEqual(cleared.snapshot.map((m) => m.id), []);
+    assert.deepEqual(cleared.extras.map((m) => m.id), []);
+
+    const next = applyAuthoritativeChat(
+      [{ id: 'a' }, { id: 'b' }],
+      [{ id: 'b' }, { id: 'c' }],
+      50,
+    );
+    assert.deepEqual(next.snapshot.map((m) => m.id), ['a', 'b']);
+    assert.deepEqual(next.extras.map((m) => m.id), ['c']);
+  });
+
+  it('lets HTTP chat replace only before the websocket owns the list', () => {
+    assert.equal(httpChatIsAuthoritative(undefined), true);
+    assert.equal(httpChatIsAuthoritative(3), true);
+    assert.equal(httpChatIsAuthoritative(0), false);
+    assert.equal(httpChatIsAuthoritative(1), false);
   });
 
   it('ignores stale autofill seq and idle', () => {

@@ -762,7 +762,10 @@ async function initAvatar() {
   if (faceSw) faceSw.checked = !!cfg.faceTrackEnabled;
   const swapSw = document.getElementById('av-face-assign-swap');
   if (swapSw) swapSw.checked = !!cfg.faceAssignSwap;
-  setMdFieldValue(document.getElementById('av-obs-url'), cfg.obsUrl || 'http://127.0.0.1:3003/overlay');
+  const avatarPort = settingsSnapshot?.suiteObsBoundPorts?.avatar
+    || settingsSnapshot?.suiteObsPorts?.avatar
+    || 3003;
+  setMdFieldValue(document.getElementById('av-obs-url'), cfg.obsUrl || `http://127.0.0.1:${avatarPort}/overlay`);
 
   if (window.avatarSettingsUI) {
     window.avatarSettingsUI.buildForms();

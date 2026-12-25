@@ -103,7 +103,7 @@ function buildInitialSetupSteps(ctx) {
     label: 'OBS にブラウザソースを1つ追加',
     desc: obsDet?.found
       ? `OBS 上で統合 URL を検出しました（${obsDet.inputName || 'ブラウザ'}）。手動確認の場合は「OBS に追加した」でも完了にできます`
-      : '統合 URL（http://127.0.0.1:3000/suite）を OBS のブラウザソースに貼り付け。WebSocket 接続時は自動検出します',
+      : `統合 URL（${f.combinedObsUrl || 'http://127.0.0.1:3000/suite'}）を OBS のブラウザソースに貼り付け。WebSocket 接続時は自動検出します`,
     state: obsDone ? 'done' : 'pending',
     action: 'scroll',
     tab: 'overlay',
