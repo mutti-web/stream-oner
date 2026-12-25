@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StreamONER</title>
   <meta name="application-name" content="StreamONER">
-  <meta name="description" content="StreamONER は配信者向けデスクトップアプリです。Discord の VC 表示、YouTube ライブチャット、アバターオーバーレイを OBS に表示します。Google OAuth は、YouTube チャンネルの確認と配信中のライブ検出にのみ使用します。">
+  <meta name="description" content="StreamONER は配信者向けデスクトップアプリです。Discord の VC 表示、YouTube ライブチャット、アバターオーバーレイを OBS に表示します。Google OAuth は、YouTube チャンネルの確認、配信中のライブ検出、連携済みのときのライブチャット取得に使用します。">
   <meta property="og:locale" content="ja_JP">
   <meta property="og:title" content="StreamONER">
   <meta property="og:site_name" content="StreamONER">
@@ -70,11 +70,12 @@
         <ol>
           <li>認可したユーザーの YouTube チャンネルを確認し、連携状態を表示する</li>
           <li>そのユーザーが配信中の YouTube ライブを検出し、対象の動画 ID を取得する</li>
+          <li>連携済みで Data API を使うとき、対象ライブのチャットメッセージを取得して表示する</li>
         </ol>
         <p>
-          ライブチャット表示は別のユーザー向け機能であり、
-          Google OAuth のアクセストークンおよびリフレッシュトークンを
-          チャットメッセージの取得には使用しません。
+          未連携のとき、または取得方式が InnerTube のときのライブチャット表示は、
+          利用者が入力した API キー、または YouTube の視聴ページから実行時に取得する情報で行い、
+          Google OAuth のトークンは使いません。
         </p>
         <p>
           StreamONER は Google のパスワードを取得しません。

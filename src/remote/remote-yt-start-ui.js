@@ -120,7 +120,7 @@
           if (bodyEl()) {
             bodyEl().textContent = prep.configured
               ? 'PC の設定 › 接続タブで YouTube と連携すると、配信の動画 ID を自動検出してチャット取得を始められます。'
-              : '開発者向け OAuth 設定が未完了です。PC の設定で動画 ID を入力してください。';
+              : '開発者向け OAuth 設定が未完了です。PC のダッシュボードで動画 ID を入力してください。';
           }
           const wrap = nudgeDismissWrap();
           const chk = nudgeDismissChk();

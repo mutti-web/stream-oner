@@ -192,6 +192,18 @@ function defaultSlot() {
     blinkMaxSec: 7,
     blinkDurationMs: 130,
     jiggleStrength: 0.08,
+    /**
+     * 声→体／髪の揺れ倍率（0〜2）。口形・発話判定・母音・笑いには掛けない。
+     * 1 = 従来どおり。
+     */
+    audioBodyGain: 1,
+    /** ON だと audioBodyGain の実効をさらに ×0.1（自分の声で体が跳ねない） */
+    selfVoiceMode: false,
+    /**
+     * 髪の毛先寄りバイアス（0〜1）。0 = 従来どおり。
+     * 上げると sway の falloff を増やし、シート spring の遅れを少し抑える。
+     */
+    hairTipBias: 0,
     speakThreshold: 12,
     sensitivity: 1.5,
     lookAtEnabled: false,
@@ -441,6 +453,9 @@ function slotToOverlay(slotId, slot, baseUrl, existsFn) {
     blinkMaxSec: Number(normalized.blinkMaxSec) || 7,
     blinkDurationMs: Number(normalized.blinkDurationMs) || 130,
     jiggleStrength: Number(normalized.jiggleStrength) ?? 0.08,
+    audioBodyGain: Math.max(0, Math.min(2, Number(normalized.audioBodyGain) ?? 1)),
+    selfVoiceMode: !!normalized.selfVoiceMode,
+    hairTipBias: Math.max(0, Math.min(1, Number(normalized.hairTipBias) ?? 0)),
     flipX: !!normalized.flipX,
     flipY: !!normalized.flipY,
     slotOffsetXPct: normalized.slotOffsetXPct,
@@ -489,6 +504,15 @@ function slotFromFormPayload(prefix, data) {
   slot.blinkMaxSec = Number(g('blinkMaxSec', 7));
   slot.blinkDurationMs = Number(g('blinkDurationMs', 130));
   slot.jiggleStrength = Number(g('jiggleStrength', 0.08));
+  if (data[`${prefix}_audioBodyGain`] !== undefined && data[`${prefix}_audioBodyGain`] !== '') {
+    slot.audioBodyGain = Math.max(0, Math.min(2, Number(data[`${prefix}_audioBodyGain`]) || 0));
+  }
+  if (data[`${prefix}_selfVoiceMode`] !== undefined) {
+    slot.selfVoiceMode = !!data[`${prefix}_selfVoiceMode`];
+  }
+  if (data[`${prefix}_hairTipBias`] !== undefined && data[`${prefix}_hairTipBias`] !== '') {
+    slot.hairTipBias = Math.max(0, Math.min(1, Number(data[`${prefix}_hairTipBias`]) || 0));
+  }
   slot.speakThreshold = Math.max(1, Math.min(100, Number(g('speakThreshold', 12)) || 12));
   slot.sensitivity = Math.max(0.5, Math.min(5, Number(g('sensitivity', 1.5)) || 1.5));
   if (data[`${prefix}_flipX`] !== undefined) slot.flipX = !!data[`${prefix}_flipX`];
@@ -619,6 +643,9 @@ function slotToFormFlat(prefix, slot) {
   flat[`${prefix}_blinkMaxSec`] = normalized.blinkMaxSec;
   flat[`${prefix}_blinkDurationMs`] = normalized.blinkDurationMs;
   flat[`${prefix}_jiggleStrength`] = normalized.jiggleStrength;
+  flat[`${prefix}_audioBodyGain`] = Number(normalized.audioBodyGain) ?? 1;
+  flat[`${prefix}_selfVoiceMode`] = !!normalized.selfVoiceMode;
+  flat[`${prefix}_hairTipBias`] = Number(normalized.hairTipBias) ?? 0;
   flat[`${prefix}_speakThreshold`] = normalized.speakThreshold ?? 12;
   flat[`${prefix}_sensitivity`] = normalized.sensitivity ?? 1.5;
   flat[`${prefix}_flipX`] = !!normalized.flipX;

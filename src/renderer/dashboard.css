@@ -416,6 +416,32 @@ body {
   contain: content;
 }
 .chat-item.sc-item { border-left: 4px solid var(--app-color-superchat); }
+.chat-item.gift-item { border-left: 4px solid #fb7185; }
+.chat-item.system-item { border-left: 4px solid var(--md-sys-color-outline); opacity: 0.92; }
+.gift-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.gift-image {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.gift-meta {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fb7185;
+}
+.sticker-row {
+  margin-top: 6px;
+}
+.sticker-image {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
 .chat-item.is-pinned {
   outline: 2px solid var(--app-color-superchat);
   outline-offset: 1px;

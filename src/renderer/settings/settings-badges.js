@@ -26,6 +26,7 @@ function refreshSettingsSuiteIndicators() {
       ytCfg: ytConfigCache,
       pollerRunning: !!_badgeYtSt.pollerRunning,
       error: _badgeYtSt.error,
+      chatPhase: _badgeYtSt.chatPhase,
     },
     avatar: {
       configReady: S.avatarConfigReady(avConfigCache),
@@ -54,6 +55,7 @@ function setYtBadge(status) {
     ytCfg: ytConfigCache,
     pollerRunning: !!status?.pollerRunning,
     error: status?.error,
+    chatPhase: status?.chatPhase,
   }));
   if (errHint) {
     errHint.replaceChildren();

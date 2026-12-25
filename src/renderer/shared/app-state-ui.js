@@ -31,7 +31,7 @@
     return ytVideoIdReady(cfg) || ytOAuthLinked(oauth);
   }
 
-  /** チャット取得に必要な設定（動画 ID のみ必須。API キーは Data API フォールバック用） */
+  /** チャット取得に必要な設定（動画 ID。連携済みなら開始時に検出できる） */
   function ytConfigReady(cfg) {
     return ytVideoIdReady(cfg);
   }
@@ -54,7 +54,7 @@
       return { kind: 'off', title: 'Discord は OFF です' };
     }
     if (!credsOk) {
-      return { kind: 'warn', title: 'Client ID / Client Secret が未設定です（設定の Discord タブ）' };
+      return { kind: 'warn', title: 'Client ID / Client Secret が未設定です（設定の接続タブ）' };
     }
     if (rpcState === 'connected') {
       return { kind: 'ok', title: 'RPC 接続済み' };
@@ -69,7 +69,14 @@
   }
 
   /** @returns {{ kind: 'off'|'ok'|'warn'|'err', title: string }} */
-  function youtubeLamp({ featureOn, ytCfg, pollerRunning, error, oauthLinked }) {
+  function ytPhaseLabel(chatPhase) {
+    if (chatPhase === 'waiting') return '待機中';
+    if (chatPhase === 'connecting') return '接続中';
+    if (chatPhase === 'reconnecting') return '再接続中';
+    return '稼働中';
+  }
+
+  function youtubeLamp({ featureOn, ytCfg, pollerRunning, error, oauthLinked, chatPhase }) {
     if (!featureOn) {
       return { kind: 'off', title: 'チャットは OFF です' };
     }
@@ -80,7 +87,11 @@
       return { kind: 'err', title: error };
     }
     if (pollerRunning) {
-      return { kind: 'ok', title: 'チャット取得：稼働中' };
+      const label = ytPhaseLabel(chatPhase);
+      return {
+        kind: label === '稼働中' ? 'ok' : 'warn',
+        title: `チャット取得：${label}`,
+      };
     }
     return { kind: 'warn', title: 'チャット取得：停止中（「開始」で取得）' };
   }
@@ -113,11 +124,18 @@
     return { text: '未接続', cls: 'is-warn' };
   }
 
-  function ytBadge({ ytCfg, pollerRunning, error, oauthLinked }) {
+  function ytBadge({ ytCfg, pollerRunning, error, oauthLinked, chatPhase }) {
     if (!ytVideoIdReady(ytCfg) && !oauthLinked) {
       return { text: 'ID未設定', cls: 'is-warn', title: '動画 ID を設定するか、接続タブで YouTube と連携' };
     }
-    if (pollerRunning) return { text: '稼働中', cls: 'is-ok', title: 'チャット取得：稼働中' };
+    if (pollerRunning) {
+      const label = ytPhaseLabel(chatPhase);
+      return {
+        text: label,
+        cls: label === '稼働中' ? 'is-ok' : 'is-warn',
+        title: `チャット取得：${label}`,
+      };
+    }
     if (error) return { text: 'エラー', cls: 'is-err', title: error };
     return { text: '停止中', cls: 'is-warn', title: 'チャット取得：停止中' };
   }
@@ -170,6 +188,7 @@
     youtubeLamp,
     avatarLamp,
     rpcBadge,
+    ytPhaseLabel,
     ytBadge,
     avBadge,
     applyBadge,

@@ -83,6 +83,8 @@ class RemoteEventHub extends EventEmitter {
       if (channel === 'yt-message') {
         this._enqueueRemoteChat(data);
       } else {
+        // 削除がバッチ待ちの本文より先に届くと、消したコメントが再表示される
+        if (channel === 'yt-message-deleted') this.flushRemoteChatNow();
         this._sendRemote(channel, data);
       }
     }

@@ -137,7 +137,7 @@ function updateServiceLamps() {
       avatarOn: !!suite.avatarEnabled,
     },
     discord: { credsOk: !!state.discordCredsOk, rpcState: rpc.state, error: rpc.error },
-    youtube: { ytCfg: yt, pollerRunning: !!yt.pollerRunning, error: yt.error },
+    youtube: { ytCfg: yt, pollerRunning: !!yt.pollerRunning, error: yt.error, chatPhase: yt.chatPhase },
     avatar: {
       configReady: !!av.ready,
       serverRunning: !!av.serverRunning,
@@ -316,6 +316,7 @@ function applyYtUi(yt = state?.yt || {}) {
         ytCfg: yt,
         pollerRunning: !!yt.pollerRunning,
         error: yt.error,
+        chatPhase: yt.chatPhase,
       }),
       'app-badge yt-status-compact',
     );
@@ -569,25 +570,69 @@ function openUtilSheet(name) {
 
 function buildChatItemEl(msg) {
   const el = document.createElement('div');
-  el.className = 'chat-item' + (msg.superChat ? ' is-sc' : '');
+  el.className = 'chat-item'
+    + (msg.superChat ? ' is-sc' : '')
+    + (msg.gift || msg.type === 'giftEvent' ? ' is-gift' : '')
+    + (msg.isSystemEvent || String(msg.type || '').includes('sponsorOnlyMode') || msg.type === 'chatModeChangeEvent' ? ' is-system' : '')
+    + (msg.isMembershipEvent ? ' is-membership' : '');
   el.dataset.msgId = msg.id || '';
+  el.dataset.authorId = msg.author?.id || '';
   el.setAttribute('role', 'listitem');
   if (msg.id && pinnedIds.has(msg.id)) el.classList.add('is-pinned-outline');
+  const giftMeta = [];
+  if (Number(msg.gift?.comboCount) > 1) giftMeta.push(`x${Number(msg.gift.comboCount)}`);
+  if (msg.gift?.jewelsAmount != null && msg.gift.jewelsAmount !== '') {
+    giftMeta.push(`${msg.gift.jewelsAmount} Jewels`);
+  }
+  const giftImg = msg.gift?.imageUrl
+    ? `<img class="gift-image" src="${escapeHtml(msg.gift.imageUrl)}" alt="">`
+    : '';
+  const stickerImg = msg.sticker?.imageUrl
+    ? `<img class="sticker-image" src="${escapeHtml(msg.sticker.imageUrl)}" alt="">`
+    : '';
   el.innerHTML = `
     <div class="author">${escapeHtml(msg.author?.name || '—')}</div>
     <div class="text">${escapeHtml(msg.text || '')}</div>
+    ${giftImg || giftMeta.length ? `<div class="gift-row">${giftImg}<span class="gift-meta">${escapeHtml(giftMeta.join(' · '))}</span></div>` : ''}
+    ${stickerImg ? `<div class="sticker-row">${stickerImg}</div>` : ''}
   `;
   bindChatTap(el, msg);
   return el;
 }
 
+function removeChat(payload) {
+  const id = payload?.id ? String(payload.id) : '';
+  const authorId = payload?.authorId ? String(payload.authorId) : '';
+  if (!id && !authorId) return;
+  for (let i = chatItems.length - 1; i >= 0; i -= 1) {
+    const m = chatItems[i];
+    if ((id && m.id === id) || (authorId && m.author?.id === authorId)) chatItems.splice(i, 1);
+  }
+  const list = $('chat-list');
+  if (!list) return;
+  [...list.children].forEach((el) => {
+    if ((id && el.dataset.msgId === id) || (authorId && el.dataset.authorId === authorId)) el.remove();
+  });
+}
+
 function appendChat(msg) {
   if (!msg) return;
-  if (msg.id && chatItems.some((m) => m.id === msg.id)) return;
+  if (!msg.isMembershipEvent && !msg.superChat && !msg.gift && !msg.sticker && !msg.isSystemEvent && !String(msg.text || '').trim()) return;
   const cap = chatCap();
+  const list = $('chat-list');
+  if (msg.id) {
+    const idx = chatItems.findIndex((m) => m.id === msg.id);
+    if (idx >= 0) {
+      chatItems[idx] = msg;
+      const current = list
+        ? [...list.children].find((el) => el.dataset.msgId === String(msg.id))
+        : null;
+      if (current) current.replaceWith(buildChatItemEl(msg));
+      return;
+    }
+  }
   chatItems.unshift(msg);
   if (chatItems.length > cap) chatItems.length = cap;
-  const list = $('chat-list');
   if (list) {
     list.prepend(buildChatItemEl(msg));
     while (list.children.length > cap) list.lastChild?.remove();
@@ -757,6 +802,17 @@ function handleWs(msg) {
       break;
     case 'yt-message':
       appendChat(msg.data);
+      break;
+    case 'yt-membership':
+      appendChat({
+        ...(msg.data || {}),
+        id: msg.data?.id || `membership-${Date.now()}`,
+        text: `🎉 ${(msg.data?.text || '').trim() || 'メンバーシップ'}`,
+        isMembershipEvent: true,
+      });
+      break;
+    case 'yt-message-deleted':
+      removeChat(msg.data);
       break;
     case 'yt-chat-resync':
       replaceChat(Array.isArray(msg.data) ? msg.data : []);

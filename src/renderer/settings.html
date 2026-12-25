@@ -529,7 +529,7 @@
       <div class="app-card">
         <div class="app-field">
           <div class="app-label">API キー（任意）</div>
-          <div class="app-desc">OAuth を使わない場合や Data API フォールバック用。未入力でも InnerTube でチャット取得できます。取得方式は<strong>チャット</strong>タブの「詳細設定」を参照してください。</div>
+          <div class="app-desc">未連携で Data API を使うときに入力します。連携済みならキーは不要です。連携もキーも無いときは InnerTube で取得します。取得方式は<strong>チャット</strong>タブの「詳細設定」を参照してください。</div>
           <md-outlined-text-field
             id="yt-api-key"
             class="full-width"
@@ -541,18 +541,18 @@
         </div>
         <div class="app-field app-stack-sm">
           <div>
-            <div class="app-label">ポーリングのテスト</div>
+            <div class="app-label">チャット取得のテスト</div>
             <div class="app-desc">動画 ID は<strong>ダッシュボード</strong>で設定。配信時の開始・停止もダッシュボード推奨。</div>
           </div>
           <div class="app-row app-row-wide">
-            <span class="app-badge is-warn" id="yt-badge" role="status" aria-label="チャットポーリング状態">停止中</span>
+            <span class="app-badge is-warn" id="yt-badge" role="status" aria-label="チャット取得状態">停止中</span>
             <md-filled-button id="yt-start" type="button">
               <md-icon slot="icon">play_arrow</md-icon>
-              ポーリング開始
+              取得開始
             </md-filled-button>
             <md-outlined-button id="yt-stop" type="button">
               <md-icon slot="icon">stop</md-icon>
-              ポーリング停止
+              取得停止
             </md-outlined-button>
           </div>
           <div class="app-hint" id="yt-err-hint"></div>
@@ -784,9 +784,9 @@
             <md-select-option value="dataapi"><div slot="headline">Data API v3 のみ</div></md-select-option>
           </md-outlined-select>
           <div class="app-hint" style="margin-top: 8px;">
-            <strong>自動</strong>：APIキーあり → Data API、なし → InnerTube（失敗時キーがあればフォールバック）<br>
+            <strong>自動</strong>：連携または APIキーあり → Data API stream、なし → InnerTube。クォータ超過時だけ InnerTube へ切り替え<br>
             <strong>InnerTube</strong>：APIキーがあっても InnerTube を使用（試験用）<br>
-            <strong>Data API</strong>：Google Data API v3 のみ（キー必須）
+            <strong>Data API</strong>：Google Data API v3 のみ（キーまたは YouTube 連携）。InnerTube へは切り替えない
           </div>
           <div class="app-hint" id="yt-chat-backend-hint"></div>
         </div>
@@ -798,7 +798,7 @@
             label="ポーリング間隔（ms）"
             value="5000" min="5000" step="1000">
           </md-outlined-text-field>
-          <div class="app-hint">通常は 5000ms のままで OK（短くすると API 制限に当たりやすくなります）</div>
+          <div class="app-hint">InnerTube と Data API の list で使います。通常は 5000ms のままで OK です。Data API の stream 中は、この間隔では取得しません。</div>
         </div>
       </div>
     </details>

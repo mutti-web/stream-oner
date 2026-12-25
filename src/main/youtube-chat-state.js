@@ -6,7 +6,20 @@ const MAX_PINNED = 3;
 
 function isMembershipEvent(msg) {
   const t = msg?.type || '';
-  return t.includes('memberMilestone') || t === 'newSponsorEvent';
+  return t.includes('memberMilestone')
+    || t === 'newSponsorEvent'
+    || t === 'membershipGiftingEvent'
+    || t === 'giftMembershipReceivedEvent';
+}
+
+function isSystemEvent(msg) {
+  if (msg?.isSystemEvent) return true;
+  const t = String(msg?.type || '');
+  return t === 'chatModeChangeEvent' || t.includes('sponsorOnlyMode');
+}
+
+function isGiftEvent(msg) {
+  return msg?.type === 'giftEvent' || !!msg?.gift;
 }
 
 function buildFilterCache(store) {
@@ -25,6 +38,7 @@ function buildFilterCache(store) {
 function passesFilter(msg, filter) {
   if (!msg || typeof msg !== 'object') return false;
   if (isMembershipEvent(msg)) return true;
+  if (isSystemEvent(msg)) return true;
   const f = filter;
   const author = msg.author || {};
   const text = String(msg.text ?? '');
@@ -34,7 +48,7 @@ function passesFilter(msg, filter) {
     if (f.ngWords.some((w) => lower.includes(String(w || '').toLowerCase()))) return false;
   }
   if (f.allowMembersOnly && !author.isMember && !author.isOwner) return false;
-  if (f.showSuperChatOnly && !msg.superChat) return false;
+  if (f.showSuperChatOnly && !msg.superChat && !isGiftEvent(msg)) return false;
   if (f.hideBotCommands && text.startsWith(f.botCommandPrefix)) return false;
   return true;
 }
@@ -69,6 +83,14 @@ class YoutubeChatState {
     return isMembershipEvent(msg);
   }
 
+  isSystemEvent(msg) {
+    return isSystemEvent(msg);
+  }
+
+  isGiftEvent(msg) {
+    return isGiftEvent(msg);
+  }
+
   _recentLimit() {
     return clampDashboardChatLimit(this._store.get(SUITE_K.dashboardChatLimit, 500));
   }
@@ -92,6 +114,32 @@ class YoutubeChatState {
       this._recentMessages.splice(0, this._recentMessages.length - limit);
     }
     return this._recentMessages.slice();
+  }
+
+  forgetMessage(msgId) {
+    const id = String(msgId || '');
+    if (!id) return [];
+    const before = this._recentMessages.length;
+    this._recentMessages = this._recentMessages.filter((m) => m.id !== id);
+    const pinChanged = this._pinnedMessages.some((m) => m.id === id);
+    if (pinChanged) this.unpinMessage(id);
+    return before === this._recentMessages.length && !pinChanged ? [] : [id];
+  }
+
+  forgetAuthor(authorId) {
+    const id = String(authorId || '');
+    if (!id) return [];
+    const removedIds = this._recentMessages
+      .filter((m) => m?.author?.id === id)
+      .map((m) => m.id)
+      .filter(Boolean);
+    this._recentMessages = this._recentMessages.filter((m) => m?.author?.id !== id);
+    const pinnedIds = this._pinnedMessages
+      .filter((m) => m?.author?.id === id)
+      .map((m) => m.id)
+      .filter(Boolean);
+    for (const pinId of pinnedIds) this.unpinMessage(pinId);
+    return [...new Set([...removedIds, ...pinnedIds])];
   }
 
   clearRecentMessages() {
@@ -183,6 +231,8 @@ class YoutubeChatState {
 module.exports = {
   YoutubeChatState,
   isMembershipEvent,
+  isSystemEvent,
+  isGiftEvent,
   passesFilter,
   buildFilterCache,
   MAX_PINNED,

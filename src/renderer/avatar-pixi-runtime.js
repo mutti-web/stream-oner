@@ -25,6 +25,31 @@ const SLOT_REF_W = AC.SLOT_REF_W ?? 960;
 const SLOT_REF_H = AC.SLOT_REF_H ?? 420;
 const SINE_ROT_PER_AMP = AC.SINE_ROT_PER_AMP ?? 0.006;
 
+/** 声→体揺れの実効倍率（口パクには掛けない）。既定1・selfVoice で減衰 */
+function audioBodyGainOf(cfg) {
+  if (typeof AC.resolveAudioBodyGain === 'function') return AC.resolveAudioBodyGain(cfg);
+  const raw = cfg && cfg.audioBodyGain;
+  let g = Number(raw);
+  if (raw == null || raw === '' || !Number.isFinite(g)) g = 1;
+  g = Math.max(0, Math.min(2, g));
+  if (cfg && cfg.selfVoiceMode) g *= 0.1;
+  return g;
+}
+
+function hairTipBiasOf(cfg) {
+  const n = Number(cfg && cfg.hairTipBias);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(1, n));
+}
+
+/** jiggle スケールの「1 からの増分」だけに bodyGain を掛ける */
+function scaleJiggleWithBodyGain(jiggle, bodyGain) {
+  const j = Number(jiggle);
+  const base = Number.isFinite(j) ? j : 1;
+  const g = Number.isFinite(bodyGain) ? bodyGain : 1;
+  return 1 + (base - 1) * g;
+}
+
 const MULTIPLIERS_HUMAN = {
   body: 0.15,
   face: 1.0,
@@ -1099,11 +1124,15 @@ function applySlotVisuals(s, tNow) {
 
     updateLookAt(s, tNow);
 
-    const jiggle = getJiggleScale(s);
-    const hairStr = clamp01(s.cfg?.hairSpringStrength);
+    const bodyGain = audioBodyGainOf(s.cfg);
+    const tipBias = hairTipBiasOf(s.cfg);
+    const jiggle = scaleJiggleWithBodyGain(getJiggleScale(s), bodyGain);
+    const hairStrBase = clamp01(s.cfg?.hairSpringStrength);
+    // tipBias>0 でシート全体の遅れを少し抑え、根元が頭に付きやすくする（0 なら不変）
+    const hairStr = hairStrBase * (1 - tipBias * 0.4);
     const hairSpeed = clamp01(s.cfg?.hairSpringSpeed);
     const hairDamp = clamp01(s.cfg?.hairSpringDamp);
-    const audioBounce = ((s.smoothLevel ?? s.level ?? 0) / 100) * (2.2 + hairStr * 3.5);
+    const audioBounce = ((s.smoothLevel ?? s.level ?? 0) / 100) * (2.2 + hairStrBase * 3.5) * bodyGain;
 
     const placeRigChild = (sp, name, extraY, extraRot, oxUse = ox, oyUse = oy) => {
       if (!sp) return;
@@ -1246,7 +1275,7 @@ function applySlotVisuals(s, tNow) {
       const lookRaw = Number(cl.lookMul);
       const look = Number.isFinite(lookRaw) && lookRaw >= 0 ? lookRaw : CUSTOM_LOOK_MUL;
       const own = sineOffset(cl, tNow);
-      const bounce = ((s.smoothLevel ?? s.level ?? 0) / 100) * (Number(cl.audioBounce) || 0);
+      const bounce = ((s.smoothLevel ?? s.level ?? 0) / 100) * (Number(cl.audioBounce) || 0) * bodyGain;
       const lookOx = (isAttachChildAnchor(cl.parentAnchor) || cl.parentAnchor === 'face') ? oxFace : ox;
       const lookOy = (isAttachChildAnchor(cl.parentAnchor) || cl.parentAnchor === 'face') ? oyFace : oy;
       let mx = 0;
@@ -1270,7 +1299,8 @@ function applySlotVisuals(s, tNow) {
       const targetY = baseY + (Number(cl.offsetY) || 0) + lookOy * look + own.y + bounce + my;
       const rot = baseRot + own.rot;
 
-      const springStr = clamp01(cl.springStrength, 0);
+      const springStrRaw = clamp01(cl.springStrength, 0);
+      const springStr = springStrRaw * (1 - tipBias * 0.4);
       let px = targetX;
       let py = targetY;
       if (springStr >= 0.01) {
@@ -1297,7 +1327,14 @@ function applySlotVisuals(s, tNow) {
       // 毛先しなり（付着帯メッシュ）。位置決めの上に頂点変形を乗せる
       if (item.swayMesh && SwayMesh && item.swayAngle) {
         const yawDelta = poseNow.yaw - (s.lastPoseYaw || 0);
-        const swayOpts = SwayMesh.swayOptsFromCustom(cl);
+        let swayOpts = SwayMesh.swayOptsFromCustom(cl);
+        if (typeof SwayMesh.applyHairTipBias === 'function') {
+          swayOpts = SwayMesh.applyHairTipBias(swayOpts, tipBias);
+        }
+        // 声→角度成分だけ bodyGain（sine / yaw 追従は維持）
+        if (bodyGain !== 1 && swayOpts.audio) {
+          swayOpts = { ...swayOpts, audio: swayOpts.audio * bodyGain };
+        }
         const { angle } = SwayMesh.computeSwayAngle({
           headYawDelta: yawDelta,
           audioLevel: s.smoothLevel ?? s.level ?? 0,
@@ -1342,7 +1379,7 @@ function applySlotVisuals(s, tNow) {
   } else if (Sp.composite) {
     const url = pickCompositeUrl(s);
     if (url) setSpriteUrl(Sp.composite, url);
-    const jiggle = getJiggleScale(s);
+    const jiggle = scaleJiggleWithBodyGain(getJiggleScale(s), audioBodyGainOf(s.cfg));
     const m = mult.composite ?? 0.7;
     fitSprite(Sp.composite, SLOT_TARGET_H, 1);
     const base = Math.abs(Sp.composite.scale.x) || 1;

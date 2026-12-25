@@ -21,6 +21,7 @@
       --text-color:         #f0f0f0;
       --username-color:     #7dd3fc;
       --superchat-color:    #fbbf24;
+      --gift-color:         #fb7185;
       --owner-color:        #f87171;
       --moderator-color:    #86efac;
       --member-color:       #818cf8;
@@ -94,6 +95,50 @@
     }
     .chat-item.superchat .superchat-amount {
       color: var(--sc-tier-color, var(--superchat-color));
+    }
+
+    .chat-item.system {
+      background: color-mix(in srgb, var(--text-color) 10%, var(--bg-color));
+      opacity: 0.92;
+    }
+    .chat-item.system .username {
+      font-weight: 600;
+    }
+
+    .chat-item.gift {
+      position: relative;
+      background: color-mix(in srgb, var(--gift-color) 28%, var(--bg-color));
+    }
+    .chat-item.gift::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      border-radius: 999px;
+      background: var(--gift-color);
+      pointer-events: none;
+    }
+    .gift-image {
+      display: block;
+      width: 36px;
+      height: 36px;
+      margin-top: 4px;
+      object-fit: contain;
+    }
+    .sticker-image {
+      display: block;
+      width: 56px;
+      height: 56px;
+      margin-top: 4px;
+      object-fit: contain;
+    }
+    .gift-meta {
+      margin-top: 3px;
+      font-size: 0.8em;
+      font-weight: 700;
+      color: var(--gift-color);
     }
 
     .chat-item.removing {

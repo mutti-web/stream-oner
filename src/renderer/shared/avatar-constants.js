@@ -32,6 +32,19 @@
 
   /** Sine 振幅 1px あたりの回転（rad）。大きいと横揺れっぽく見える */
   const SINE_ROT_PER_AMP = 0.006;
+  const DEFAULT_AUDIO_BODY_GAIN = 1;
+  const SELF_VOICE_BODY_MUL = 0.1;
+  const DEFAULT_HAIR_TIP_BIAS = 0;
+
+  function resolveAudioBodyGain(cfg) {
+    const raw = cfg && cfg.audioBodyGain;
+    let g = Number(raw);
+    // null/undefined は Number(null)===0 になるので未設定扱い
+    if (raw == null || raw === '' || !Number.isFinite(g)) g = DEFAULT_AUDIO_BODY_GAIN;
+    g = Math.max(0, Math.min(2, g));
+    if (cfg && cfg.selfVoiceMode) g *= SELF_VOICE_BODY_MUL;
+    return g;
+  }
 
   global.AvatarConstants = {
     DEFAULT_LAYER_Z,
@@ -58,5 +71,12 @@
     NOISE_FLOOR_MIN,
     SINE_ROT_PER_AMP,
     DEFAULT_JIGGLE_STRENGTH: 0.08,
+    /** 声→体揺れ倍率の既定。口パク・発話判定には掛けない */
+    DEFAULT_AUDIO_BODY_GAIN,
+    /** 自分声モード時の体揺れ追加減衰（口パクはフルのまま） */
+    SELF_VOICE_BODY_MUL,
+    /** 髪 tip バイアス既定（0=現状の一様寄り） */
+    DEFAULT_HAIR_TIP_BIAS,
+    resolveAudioBodyGain,
   };
 })(typeof window !== 'undefined' ? window : global);

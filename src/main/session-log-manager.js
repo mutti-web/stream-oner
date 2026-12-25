@@ -204,6 +204,8 @@ class SessionLogManager {
       authorName: msg.author.name || '',
       text: msg.text || '',
       superChat: msg.superChat || null,
+      gift: msg.gift || null,
+      sticker: msg.sticker || null,
       isFirstTime: !!msg.author.isFirstTime,
     };
     this._active.entries.push(entry);

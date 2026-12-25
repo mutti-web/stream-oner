@@ -108,6 +108,7 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "position-lock-changed",  // 位置ロック状態の変化
   "yt-status-changed",      // YouTubeポーラー状態の変化
   "yt-message",             // YouTubeチャットメッセージ
+  "yt-message-deleted",     // YouTubeチャットの削除・BAN
   "yt-chat-resync",         // 直近コメントの再同期
   "yt-video-autofill",      // OBS 配信開始時の動画 ID 自動入力
   "yt-pin-changed",         // ピン留め状態の変化

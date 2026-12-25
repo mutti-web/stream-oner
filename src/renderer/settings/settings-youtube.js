@@ -54,9 +54,22 @@ function updateYtChatBackendHint(st) {
     el.textContent = '';
     return;
   }
+  const phase = window.AppStateUI?.ytPhaseLabel?.(st.chatPhase) || '稼働中';
+  if (phase !== '稼働中') {
+    el.textContent = phase === '待機中'
+      ? '待機中: ライブ開始を待っています'
+      : `${phase}: チャット取得を続けています`;
+    return;
+  }
   const src = st.chatSource || 'auto';
   const backend = st.activeChatBackend;
-  const backendLabel = backend === 'innertube' ? 'InnerTube' : backend === 'dataapi' ? 'Data API' : '—';
+  const backendLabel = backend === 'innertube'
+    ? 'InnerTube'
+    : backend === 'dataapi-stream'
+      ? 'Data API stream'
+      : backend === 'dataapi'
+        ? 'Data API list'
+        : '—';
   el.textContent = `取得中: ${backendLabel}（設定: ${src === 'auto' ? '自動' : src === 'innertube' ? 'InnerTube' : 'Data API'}）`;
 }
 
@@ -214,7 +227,7 @@ function bindYoutubeActions() {
   });
   document.getElementById('yt-stop').addEventListener('click', async () => {
     await api.stopYtPoller();
-    showFb('yt-conn-fb', 'ポーリングを停止しました。');
+    showFb('yt-conn-fb', 'チャット取得を停止しました。');
     updateYtChatBackendHint({ pollerRunning: false });
     refreshSetupChecklist({ immediate: true });
   });

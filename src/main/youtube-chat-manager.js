@@ -31,14 +31,15 @@ class YouTubeChatManager extends EventEmitter {
    * @param {string} htmlPath
    * @param {object} store
    */
-  constructor(port, htmlPath, store) {
+  constructor(port, htmlPath, store, opts = {}) {
     super();
     this._port = port;
     this._htmlPath = htmlPath;
     this._store = store;
+    this._getAccessToken = typeof opts.getAccessToken === 'function' ? opts.getAccessToken : null;
     this._poller = null;
     this._viewerDb = new ViewerDB(app.getPath('userData'));
-    this._status = { pollerRunning: false, serverRunning: false, error: null };
+    this._status = { pollerRunning: false, serverRunning: false, error: null, chatPhase: null };
 
     this._state = new YoutubeChatState(store);
     this._state._onSessionChanged = (participants) => this.emit('session-changed', participants);
@@ -322,6 +323,26 @@ class YouTubeChatManager extends EventEmitter {
     this._overlay.broadcast(data);
   }
 
+  _applyChatDeletion(ev) {
+    try {
+      if (ev?.kind === 'deleteAuthor') {
+        const authorId = String(ev.authorId || '');
+        if (!authorId) return;
+        this._state.forgetAuthor(authorId);
+        this._broadcast({ type: 'deleteAuthor', data: { authorId } });
+        this.emit('message-deleted', { authorId });
+        return;
+      }
+      const id = String(ev?.id || '');
+      if (!id) return;
+      this._state.forgetMessage(id);
+      this._broadcast({ type: 'delete', data: { id } });
+      this.emit('message-deleted', { id });
+    } catch (e) {
+      console.error('[YT-Poller] 削除反映に失敗:', e.message);
+    }
+  }
+
   deliverMockMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
     const normalized = {
@@ -332,6 +353,13 @@ class YouTubeChatManager extends EventEmitter {
     if (this._state.isMembershipEvent(normalized)) {
       this._broadcast({ type: 'membership', data: normalized });
       this.emit('membership-event', normalized);
+      return;
+    }
+
+    if (this._state.isSystemEvent(normalized)) {
+      this._state.rememberMessage(normalized);
+      this._broadcast({ type: 'message', data: normalized });
+      this.emit('message', normalized);
       return;
     }
 
@@ -379,7 +407,7 @@ class YouTubeChatManager extends EventEmitter {
     if (!videoId) {
       const err = 'videoId が未設定です。ダッシュボードで入力してください。';
       console.warn('[YT-Poller]', err);
-      this._updateStatus({ pollerRunning: false, error: err });
+      this._updateStatus({ pollerRunning: false, error: err, chatPhase: null });
       return { success: false, error: err };
     }
 
@@ -390,20 +418,51 @@ class YouTubeChatManager extends EventEmitter {
       Math.min(200, Number(this._store.get(K.batchProcessLimit, DEFAULT_BATCH_PROCESS_LIMIT)) || DEFAULT_BATCH_PROCESS_LIMIT),
     );
 
-    this._poller = new YouTubeChatPoller(cfg.youtube, (messages) => {
-      let filtered;
-      try {
-        filtered = (Array.isArray(messages) ? messages : []).filter((m) => this._state.passesFilter(m));
-      } catch (e) {
-        console.error('[YT-Poller] フィルタ処理エラー:', e.message);
-        return;
-      }
-      const toProcess = filtered.length > batchLimit
-        ? filtered.slice(-batchLimit)
-        : filtered;
+    this._poller = new YouTubeChatPoller({
+      ...cfg.youtube,
+      getAccessToken: this._getAccessToken
+        ? () => this._getAccessToken()
+        : null,
+      onBackendChange: () => this._updateStatus({}),
+      onPhaseChange: (phase) => {
+        if (!this._poller) return;
+        this._updateStatus({ pollerRunning: true, chatPhase: phase || null });
+      },
+    }, (events) => {
+      const list = Array.isArray(events) ? events : [];
       const threshold = this._store.get(K.badgeThreshold, 10);
       let sessionUpdated = false;
-      for (const msg of toProcess) {
+
+      const accepted = [];
+      for (const ev of list) {
+        if (ev?.kind === 'delete' || ev?.kind === 'deleteAuthor') {
+          accepted.push(ev);
+          continue;
+        }
+        const msg = ev?.kind === 'message' ? ev.message : ev;
+        if (!msg || typeof msg !== 'object') continue;
+        try {
+          if (!this._state.passesFilter(msg)) continue;
+        } catch (e) {
+          console.error('[YT-Poller] フィルタ処理エラー:', e.message);
+          continue;
+        }
+        accepted.push({ kind: 'message', message: msg });
+      }
+
+      const messageCount = accepted.filter((ev) => ev.kind === 'message').length;
+      let skipMessages = Math.max(0, messageCount - batchLimit);
+
+      for (const ev of accepted) {
+        if (ev.kind === 'delete' || ev.kind === 'deleteAuthor') {
+          this._applyChatDeletion(ev);
+          continue;
+        }
+        if (skipMessages > 0) {
+          skipMessages -= 1;
+          continue;
+        }
+        const msg = ev.message;
         try {
           if (this._state.isMembershipEvent(msg)) {
             this._broadcast({ type: 'membership', data: msg });
@@ -414,6 +473,18 @@ class YouTubeChatManager extends EventEmitter {
           if (!msg.author || typeof msg.author !== 'object') {
             msg.author = { name: '—', id: '', isModerator: false, isMember: false, isOwner: false, iconUrl: '' };
           }
+
+          if (this._state.isSystemEvent(msg)) {
+            this._state.rememberMessage(msg);
+            this._broadcast({ type: 'message', data: msg });
+            this.emit('message', msg);
+            continue;
+          }
+
+          if (!msg.superChat && !msg.gift && !msg.sticker && !String(msg.text || '').trim()) {
+            continue;
+          }
+
           const stats = this._viewerDb.trackUser(msg.author.id, msg.author.name);
           msg.author.isFirstTime = stats.isFirstTime;
           msg.author.commentCount = stats.commentCount;
@@ -430,19 +501,35 @@ class YouTubeChatManager extends EventEmitter {
         }
       }
       if (sessionUpdated) this._state.scheduleSessionEmit();
+    }, (reason) => {
+      this._poller = null;
+      const error = reason === 'quota'
+        ? 'YouTube Data API の利用上限に達しました'
+        : reason === 'error'
+          ? 'チャット取得の再試行上限に達しました'
+          : 'ライブチャットが終了しました';
+      this._updateStatus({ pollerRunning: false, error, chatPhase: null });
     });
 
-    this._poller.start()
+    const poller = this._poller;
+    poller.start()
       .then(() => {
+        if (this._poller !== poller || !poller.running) return;
         console.log('[YT-Poller] ポーリング開始');
-        this._updateStatus({ pollerRunning: true, error: null });
+        this._updateStatus({
+          pollerRunning: true,
+          error: null,
+          chatPhase: poller.phase || 'running',
+        });
       })
       .catch((e) => {
+        if (this._poller !== poller) return;
         console.error('[YT-Poller] 起動エラー:', e.message);
-        this._updateStatus({ pollerRunning: false, error: e.message });
+        this._poller = null;
+        this._updateStatus({ pollerRunning: false, error: e.message, chatPhase: null });
       });
 
-    this._updateStatus({ pollerRunning: true, error: null });
+    this._updateStatus({ pollerRunning: true, error: null, chatPhase: 'connecting' });
     return { success: true };
   }
 
@@ -450,7 +537,7 @@ class YouTubeChatManager extends EventEmitter {
     if (this._poller) {
       this._poller.stop();
       this._poller = null;
-      this._updateStatus({ pollerRunning: false });
+      this._updateStatus({ pollerRunning: false, chatPhase: null });
       console.log('[YT-Poller] ポーリング停止');
     }
   }

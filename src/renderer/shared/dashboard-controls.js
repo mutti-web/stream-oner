@@ -26,7 +26,7 @@ window.DashboardControls = {
    *   elements: { discord?: HTMLElement|null, youtube?: HTMLElement|null, avatar?: HTMLElement|null },
    *   flags: { discordOn?: boolean, youtubeOn?: boolean, avatarOn?: boolean },
    *   discord: { credsOk?: boolean, rpcState?: string, error?: string|null },
-   *   youtube: { ytCfg?: object, pollerRunning?: boolean, error?: string|null },
+   *   youtube: { ytCfg?: object, pollerRunning?: boolean, error?: string|null, chatPhase?: string|null },
    *   avatar: { configReady?: boolean, serverRunning?: boolean, audioRunning?: boolean, error?: string|null },
    * }} opts
    */
@@ -48,6 +48,7 @@ window.DashboardControls = {
       ytCfg: youtube.ytCfg || {},
       pollerRunning: !!youtube.pollerRunning,
       error: youtube.error,
+      chatPhase: youtube.chatPhase || null,
     });
     this.setServiceLamp(elements.youtube, yt.kind, yt.title, !!flags.youtubeOn);
 

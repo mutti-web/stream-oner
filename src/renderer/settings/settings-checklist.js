@@ -218,7 +218,13 @@ function buildBroadcastSetupSteps(ctx) {
       state: 'pending',
     });
   } else if (ytSt?.pollerRunning) {
-    steps.push({ id: 'yt-poll', label: 'チャット取得を開始', desc: 'チャット取得：稼働中', state: 'done' });
+    const phase = S?.ytPhaseLabel?.(ytSt.chatPhase) || '稼働中';
+    steps.push({
+      id: 'yt-poll',
+      label: 'チャット取得を開始',
+      desc: `チャット取得：${phase}`,
+      state: phase === '稼働中' ? 'done' : 'pending',
+    });
   } else if (ytSt?.error) {
     steps.push({
       id: 'yt-poll',
@@ -230,7 +236,7 @@ function buildBroadcastSetupSteps(ctx) {
     steps.push({
       id: 'yt-poll',
       label: 'チャット取得を開始',
-      desc: 'ダッシュボードの「チャット取得開始」で配信中の取得を開始',
+      desc: '動画 ID と保存済みキーまたは連携があれば起動時に自動開始します。それ以外はダッシュボードの「開始」で取得を開始',
       state: 'pending',
     });
   }

@@ -26,6 +26,7 @@ const YT_OVERLAY_HTML = path.join(__dirname, '../renderer/youtube-overlay.html')
 const AVATAR_PREVIEW_HTML = path.join(__dirname, '../renderer/avatar-preview.html');
 
 const lazy = require('./lazy-modules');
+const { shouldAutostartYoutubeChat } = require('./youtube-api');
 const { APP_DISPLAY_NAME, configureApplicationMenu } = require('./app-chrome');
 const { installProcessGuards } = require('./process-guards');
 const { SimpleStore, adoptLegacyUserDataIfNeeded } = require('./simple-store');
@@ -193,7 +194,15 @@ function ensureRpcManager() {
 function ensureYtManager() {
   if (!ctx.ytManager) {
     const YouTubeChatManager = lazy.getYouTubeChatManagerClass();
-    ctx.ytManager = new YouTubeChatManager(ctx.activePorts.youtube, ctx.YT_OVERLAY_HTML, ctx.store);
+    ctx.ytManager = new YouTubeChatManager(ctx.activePorts.youtube, ctx.YT_OVERLAY_HTML, ctx.store, {
+      getAccessToken: async () => {
+        try {
+          return await ctx.ensureYtOAuthManager().getValidAccessToken();
+        } catch (_) {
+          return '';
+        }
+      },
+    });
     if (!ctx.ytBridgeAttached) {
       ctx.setupYtBridge();
       ctx.ytBridgeAttached = true;
@@ -444,7 +453,13 @@ if (gotSingleInstanceLock) {
 
     const ytVideoId = ctx.store.get(YT_K.videoId, '');
     const hasYtApiKey = !!ctx.store.getSecret(YT_K.apiKey, '');
-    if (ctx.isYoutubeFeatureEnabled() && ytVideoId && hasYtApiKey) {
+    const ytOAuthLinked = !!ctx.ensureYtOAuthManager().getStatus()?.linked;
+    if (shouldAutostartYoutubeChat({
+      featureEnabled: ctx.isYoutubeFeatureEnabled(),
+      videoId: ytVideoId,
+      hasApiKey: hasYtApiKey,
+      oauthLinked: ytOAuthLinked,
+    })) {
       ytMgr.startPoller();
       ctx.ytPollerWasRunning = !!ytMgr.getStatus().pollerRunning;
     } else if (!ctx.isYoutubeFeatureEnabled()) {

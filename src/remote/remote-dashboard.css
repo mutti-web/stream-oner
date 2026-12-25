@@ -544,6 +544,41 @@ h2 {
   border-left: 4px solid #f9a825;
   background: color-mix(in srgb, #f9a825 12%, var(--md-sys-color-surface-container));
 }
+.chat-item.is-gift {
+  border-left: 4px solid #fb7185;
+  background: color-mix(in srgb, #fb7185 12%, var(--md-sys-color-surface-container));
+}
+.chat-item.is-system {
+  border-left: 4px solid var(--md-sys-color-outline);
+  opacity: 0.92;
+}
+.chat-item.is-membership {
+  border-left: 4px solid #c084fc;
+}
+.chat-item .gift-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.chat-item .gift-image {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.chat-item .gift-meta {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fb7185;
+}
+.chat-item .sticker-row {
+  margin-top: 6px;
+}
+.chat-item .sticker-image {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
 .chat-item.is-pinned-outline {
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 1px;

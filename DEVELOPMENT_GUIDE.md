@@ -15,10 +15,10 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| スタック | Electron 28 + Vanilla HTML/CSS/JS |
+| スタック | Electron 45 + Vanilla HTML/CSS/JS |
 | 設定 UI | `@material/web`（M3）+ `theme-apply.js` |
 | OBS HTML | 透過専用 CSS（`theme.css` 非読込） |
-| YouTube | `youtube-api.js` — Data API 優先、InnerTube はページからキー取得 |
+| YouTube | `youtube-api.js` — 連携または保存済み API キーがあれば Data API stream、なければ InnerTube |
 | 配布 | `electron-builder` — Windows x64 NSIS のみ |
 
 ### ポート
@@ -60,6 +60,9 @@ src/
 │   ├── main.js                     # エントリ、HTTP/WS、IPC、トレイ
 │   ├── preload.js                  # contextBridge ホワイトリスト
 │   ├── youtube-api.js              # InnerTube + Data API ポーラー
+│   ├── youtube-oauth-config.js     # OAuth Client ID の読込（env / local / bundled）
+│   ├── youtube-oauth-manager.js    # YouTube OAuth 連携
+│   ├── youtube-live-resolver.js    # 配信中ライブの検出
 │   ├── youtube-chat-manager.js
 │   ├── avatar-manager.js
 │   ├── avatar-slot-config.js       # スロット schema、customLayers
@@ -150,15 +153,18 @@ src/
 
 | `yt.chatSource` | 起動時の挙動 |
 | --- | --- |
-| `auto`（既定） | API キーあり → Data API 優先。なし → InnerTube（watch ページからキーを実行時取得）。InnerTube 失敗 + キーあり → フォールバック |
-| `innertube` | 常に InnerTube（キーがあっても Data API を使わない） |
-| `dataapi` | Data API のみ（キー必須） |
+| `auto`（既定） | 連携または保存済み `yt.apiKey` あり → Data API stream。なし → InnerTube。クォータ超過時だけ InnerTube へ切替。InnerTube 開始時の `not_live` / `other` かつ連携またはキーあり → Data API で再取得 |
+| `innertube` | 常に InnerTube（キーや連携があっても Data API を使わない） |
+| `dataapi` | Data API のみ（キーまたは YouTube 連携）。InnerTube へは切り替えない |
 
-- **Data API v3:** ユーザー／同梱の `apiKey`。`liveChatId` は開始時 1 回取得、`pollingIntervalMillis` と設定の長い方で間隔
+- **認証:** 連携済みなら OAuth アクセストークンを優先。未連携なら保存済み `yt.apiKey`。同梱／`youtube-oauth.local.json` の API キーはチャット取得に渡していない
+- **起動時自動開始:** 機能 ON、`yt.videoId`、保存済みキーまたは連携があるとき。キーも連携も無いときは手動開始
+- **Data API v3:** `videos.list` で `liveChatId` を取得し、本線は `liveChatMessages.streamList`。stream が 3 回続けて失敗したら `liveChatMessages.list` へ切替。list の間隔は `pollingIntervalMillis` と設定の長い方
 - **InnerTube:** watch ページの `ytInitialData` → `live_chat/get_live_chat`。API キーは HTML の `INNERTUBE_API_KEY` を実行時取得（リポジトリに直書きしない）
 - 設定 UI: **チャット** タブ → `<details>` 詳細設定（`yt-chat-source`）
-- `getStatus()` に `chatSource`, `activeChatBackend`（`innertube` / `dataapi`）を返す
+- `getStatus()` に `chatSource`, `activeChatBackend`（`innertube` / `dataapi-stream` / `dataapi`）, `chatPhase`（`connecting` / `waiting` / `running` / `reconnecting`）を返す
 - `saveConfig` で `chatSource` 変更時、ポーラー稼働中なら再起動
+- OAuth 設定の優先順: 環境変数 → `youtube-oauth.local.json` → `src/main/youtube-oauth.bundled.json` → userData。local と bundled は gitignore。`npm run build` は `inject:oauth:strict` で bundled を生成する
 
 **連携:**
 
@@ -198,6 +204,7 @@ src/
 - 基本: `body`, `face`, `nose`, `hair1`, `hair2`, `eyes`, `mouth`
 - カスタム: `customLayers[]` — `parentAnchor` で基本部位に追従（`avatar-slot-config.js`）
 - 動き: sine ゆらぎ、drag 遅延追従、jiggle（喋り時の口膨らみ）、顔 Mesh、毛先しなり
+- 声の体反応: `audioBodyGain`（既定 1）、`selfVoiceMode`（口パクは残して体揺れを弱める）、`hairTipBias`（既定 0）
 
 **定数:** `shared/avatar-constants.js` と `avatar-slot-config.js` の `DEFAULT_LAYER_Z` を一致させること。
 
@@ -370,4 +377,4 @@ npm run preview:ui
 | --- | --- |
 | グローバルホットキー | 未実装 |
 | macOS / Linux インストーラ | 現状 Win のみ |
-| InnerTube パースの自動テスト | 手動確認中心 |
+| InnerTube パースの自動テスト | `tests/youtube-api.test.js` で実施。実配信の取得は手動確認 |

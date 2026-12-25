@@ -109,6 +109,34 @@
       author: { name: '投げ銭ユーザー', id: 'UC_sc', iconUrl: '' },
       superChat: { amountDisplayString: '¥500' },
     },
+    {
+      id: 'preview-msg-4',
+      type: 'superStickerEvent',
+      text: 'sparkle cat',
+      author: { name: 'ステッカーユーザー', id: 'UC_sticker', iconUrl: '' },
+      superChat: { amountDisplayString: '¥200' },
+      sticker: {
+        altText: 'sparkle cat',
+        imageUrl: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" rx="8" fill="#f59e0b"/><text x="28" y="34" text-anchor="middle" font-size="18" fill="#111">ST</text></svg>'),
+      },
+    },
+    {
+      id: 'preview-msg-5',
+      type: 'chatModeChangeEvent',
+      isSystemEvent: true,
+      text: 'メンバー限定モードが開始されました',
+      author: { name: 'システム', id: '', iconUrl: '' },
+    },
+  ];
+
+  const MOCK_MEMBERSHIP_EVENTS = [
+    {
+      id: 'preview-member-gift',
+      type: 'membershipGiftingEvent',
+      isMembershipEvent: true,
+      text: '5 人にメンバーギフト',
+      author: { name: 'ギフト贈呈者', id: 'UC_gift_member', iconUrl: '' },
+    },
   ];
 
   function readStore() {
@@ -382,16 +410,17 @@
       return ok();
     },
     startYtPoller: () => {
-      writeStore({ ytPollerRunning: true });
+      writeStore({ ytPollerRunning: true, ytChatPhase: 'running' });
       return ok();
     },
     stopYtPoller: () => {
-      writeStore({ ytPollerRunning: false });
+      writeStore({ ytPollerRunning: false, ytChatPhase: null });
       return ok();
     },
     getYtStatus: () => pass({
       pollerRunning: !!readStore().ytPollerRunning,
       serverRunning: true,
+      chatPhase: readStore().ytPollerRunning ? (readStore().ytChatPhase || 'running') : null,
     }),
     pinYtMessage: (msg) => {
       if (!msg?.id) return Promise.resolve({ success: false, error: 'ピン留めできないメッセージです' });
@@ -735,6 +764,9 @@
   window.addEventListener('DOMContentLoaded', () => {
     MOCK_CHAT_MESSAGES.forEach((msg, i) => {
       setTimeout(() => emit('yt-message', msg), 400 + i * 350);
+    });
+    MOCK_MEMBERSHIP_EVENTS.forEach((msg, i) => {
+      setTimeout(() => emit('yt-membership', msg), 400 + (MOCK_CHAT_MESSAGES.length + i) * 350);
     });
   });
 })();

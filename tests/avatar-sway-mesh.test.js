@@ -133,3 +133,20 @@ describe('avatar-sway-mesh.resolveSwayOpts', () => {
     assert.equal(sway.resolveSwayOpts({ maxAngleDeg: 100 }).maxAngleDeg, 25);
   });
 });
+
+describe('avatar-sway-mesh.applyHairTipBias', () => {
+  it('returns same opts when tipBias is 0', () => {
+    const base = sway.resolveSwayOpts({ falloff: 1, follow: 0.5 });
+    assert.equal(sway.applyHairTipBias(base, 0), base);
+    assert.equal(sway.applyHairTipBias(base, null), base);
+  });
+
+  it('increases falloff and reduces follow when tipBias > 0', () => {
+    const base = sway.resolveSwayOpts({ falloff: 1, follow: 0.5 });
+    const out = sway.applyHairTipBias(base, 1);
+    assert.ok(out.falloff > base.falloff);
+    assert.ok(out.follow < base.follow);
+    assert.equal(out.falloff, 2.5);
+    assert.ok(Math.abs(out.follow - 0.5 * 0.65) < 1e-9);
+  });
+});

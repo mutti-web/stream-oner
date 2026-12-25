@@ -44,6 +44,36 @@ describe('YoutubeChatState filter', () => {
   it('always lets membership events through', () => {
     const f = buildFilterCache(memStore({ [YT_K.superChatOnly]: true }));
     assert.equal(passesFilter(msg({ type: 'newSponsorEvent', text: 'joined' }), f), true);
+    assert.equal(passesFilter(msg({ type: 'membershipGiftingEvent', text: '5 gifts' }), f), true);
+  });
+
+  it('always lets system mode-change rows through', () => {
+    const f = buildFilterCache(memStore({
+      [YT_K.superChatOnly]: true,
+      [YT_K.allowMembers]: true,
+    }));
+    assert.equal(passesFilter(msg({
+      type: 'chatModeChangeEvent',
+      isSystemEvent: true,
+      text: 'メンバー限定モードが開始されました',
+      author: { id: '', isMember: false },
+    }), f), true);
+  });
+
+  it('keeps gifts when only super chats are shown', () => {
+    const f = buildFilterCache(memStore({ [YT_K.superChatOnly]: true }));
+    assert.equal(passesFilter(msg({ text: 'hello' }), f), false);
+    assert.equal(passesFilter(msg({ type: 'giftEvent', text: 'sent Heart', gift: { name: 'Heart' } }), f), true);
+  });
+
+  it('keeps super stickers when only super chats are shown', () => {
+    const f = buildFilterCache(memStore({ [YT_K.superChatOnly]: true }));
+    assert.equal(passesFilter(msg({
+      type: 'superStickerEvent',
+      text: 'sparkle cat',
+      superChat: { amountDisplayString: '¥200' },
+      sticker: { altText: 'sparkle cat' },
+    }), f), true);
   });
 });
 
@@ -58,6 +88,28 @@ describe('YoutubeChatState history and pins', () => {
     const last = state.getRecentMessages().find((m) => m.id === 'id-51');
     assert.equal(last.text, 'again');
     assert.equal(state.getRecentMessages().filter((m) => m.id === 'id-51').length, 1);
+  });
+
+  it('forgets a deleted message and its pin', () => {
+    const state = new YoutubeChatState(memStore());
+    const pins = [];
+    state._onPinChanged = (list) => { pins.push(list.map((m) => m.id)); };
+    state.rememberMessage(msg({ id: 'keep' }));
+    state.rememberMessage(msg({ id: 'gone' }));
+    state.pinMessage(msg({ id: 'gone' }));
+    assert.deepEqual(state.forgetMessage('gone'), ['gone']);
+    assert.deepEqual(state.getRecentMessages().map((m) => m.id), ['keep']);
+    assert.deepEqual(state.getPinnedMessages(), []);
+    assert.deepEqual(pins.at(-1), []);
+  });
+
+  it('forgets every recent message from a banned author', () => {
+    const state = new YoutubeChatState(memStore());
+    state.rememberMessage(msg({ id: 'a1', author: { id: 'UCban' } }));
+    state.rememberMessage(msg({ id: 'b1', author: { id: 'UCok' } }));
+    state.rememberMessage(msg({ id: 'a2', author: { id: 'UCban' } }));
+    assert.deepEqual(state.forgetAuthor('UCban').sort(), ['a1', 'a2']);
+    assert.deepEqual(state.getRecentMessages().map((m) => m.id), ['b1']);
   });
 
   it('clears the buffer on restart-style clear', () => {

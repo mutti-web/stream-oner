@@ -141,7 +141,12 @@ function updateServiceLamps() {
       avatarOn: !!document.getElementById('dash-suite-av')?.checked,
     },
     discord: { credsOk: discordCredsOk, rpcState: rpcStatus.state, error: rpcStatus.error },
-    youtube: { ytCfg: ytConfigCache, pollerRunning: ytStatus.pollerRunning, error: ytStatus.error },
+    youtube: {
+      ytCfg: ytConfigCache,
+      pollerRunning: ytStatus.pollerRunning,
+      error: ytStatus.error,
+      chatPhase: ytStatus.chatPhase,
+    },
     avatar: {
       configReady: S.avatarConfigReady(avConfigCache),
       serverRunning: avStatus.serverRunning,
@@ -424,6 +429,7 @@ function updateYtStatus(st) {
     ytCfg: ytConfigCache,
     pollerRunning: !!st.pollerRunning,
     error: st.error,
+    chatPhase: st.chatPhase,
   });
   window.AppStateUI.applyBadge(ytStatusBadge, badge, 'app-badge yt-status-compact');
   if (st.pollerRunning) {
@@ -524,6 +530,7 @@ function renderChatList(messages) {
   chatList.replaceChildren();
   const scMessages = [];
   for (const msg of list) {
+    if (!msg?.superChat && !msg?.gift && !msg?.sticker && !msg?.isSystemEvent && !String(msg?.text || '').trim()) continue;
     chatList.appendChild(createMsgElement(msg));
     if (msg?.superChat) scMessages.push(msg);
   }
@@ -546,8 +553,41 @@ api.on('yt-video-autofill', (result) => {
   applyYtVideoAutofill(result).catch(() => {});
 });
 
+function removeDashboardChat(payload) {
+  const id = payload?.id ? String(payload.id) : '';
+  const authorId = payload?.authorId ? String(payload.authorId) : '';
+  if (!id && !authorId) return;
+  const match = (el) => (id && el.dataset?.msgId === id) || (authorId && el.dataset?.authorId === authorId);
+  for (const area of [chatList, scArea]) {
+    if (!area) continue;
+    [...area.children].forEach((el) => {
+      if (match(el)) el.remove();
+    });
+  }
+}
+
+api.on('yt-message-deleted', (payload) => {
+  removeDashboardChat(payload);
+});
+
+function replaceDashboardChat(msg) {
+  const id = msg?.id ? String(msg.id) : '';
+  if (!id) return false;
+  let replaced = false;
+  for (const area of [chatList, scArea]) {
+    if (!area) continue;
+    [...area.children].forEach((el) => {
+      if (el.dataset?.msgId !== id) return;
+      el.replaceWith(createMsgElement(msg));
+      replaced = true;
+    });
+  }
+  return replaced;
+}
+
 api.on('yt-message', (msg) => {
-  if (chatHasMessage(msg?.id)) return;
+  if (replaceDashboardChat(msg)) return;
+  if (!msg?.superChat && !msg?.gift && !msg?.sticker && !msg?.isSystemEvent && !String(msg?.text || '').trim()) return;
   const el = createMsgElement(msg);
 
   if (msg.superChat) {
@@ -580,15 +620,19 @@ function createIconButton(className, iconName, title, onClick) {
 
 function createMsgElement(msg) {
   const item = document.createElement('div');
-  item.className = 'chat-item' + (msg.superChat ? ' sc-item' : '');
+  item.className = 'chat-item'
+    + (msg.superChat ? ' sc-item' : '')
+    + (msg.gift || msg.type === 'giftEvent' ? ' gift-item' : '')
+    + (msg.isSystemEvent || String(msg.type || '').includes('sponsorOnlyMode') || msg.type === 'chatModeChangeEvent' ? ' system-item' : '');
   if (msg.id) {
     item.dataset.msgId = msg.id;
     if (pinnedIds.has(msg.id)) item.classList.add('is-pinned');
   }
+  if (msg.author?.id) item.dataset.authorId = msg.author.id;
 
   const avatar = document.createElement('img');
   avatar.className = 'avatar';
-  avatar.src = msg.author.iconUrl || '';
+  avatar.src = msg.author?.iconUrl || '';
   avatar.alt = '';
 
   const content = document.createElement('div');
@@ -599,14 +643,14 @@ function createMsgElement(msg) {
 
   const author = document.createElement('span');
   author.className = 'author-name';
-  author.textContent = msg.author.name;
+  author.textContent = msg.author?.name || '—';
   header.appendChild(author);
 
-  if (msg.author.isOwner) header.appendChild(createBadge(badgeLabels.owner || '配信者', 'owner'));
-  else if (msg.author.isModerator) header.appendChild(createBadge(badgeLabels.moderator || 'MOD', 'mod'));
-  else if (msg.author.isMember) header.appendChild(createBadge(badgeLabels.member || 'メンバー', 'member'));
-  if (msg.author.isFirstTime) header.appendChild(createBadge(badgeLabels.first, 'first'));
-  else if (msg.author.isRegular) header.appendChild(createBadge(badgeLabels.regular, 'regular'));
+  if (msg.author?.isOwner) header.appendChild(createBadge(badgeLabels.owner || '配信者', 'owner'));
+  else if (msg.author?.isModerator) header.appendChild(createBadge(badgeLabels.moderator || 'MOD', 'mod'));
+  else if (msg.author?.isMember) header.appendChild(createBadge(badgeLabels.member || 'メンバー', 'member'));
+  if (msg.author?.isFirstTime) header.appendChild(createBadge(badgeLabels.first, 'first'));
+  else if (msg.author?.isRegular) header.appendChild(createBadge(badgeLabels.regular, 'regular'));
 
   if (msg.superChat) {
     const scAmount = document.createElement('span');
@@ -621,6 +665,43 @@ function createMsgElement(msg) {
 
   content.appendChild(header);
   content.appendChild(text);
+
+  if (msg.gift) {
+    const giftRow = document.createElement('div');
+    giftRow.className = 'gift-row';
+    if (msg.gift.imageUrl) {
+      const img = document.createElement('img');
+      img.className = 'gift-image';
+      img.src = msg.gift.imageUrl;
+      img.alt = msg.gift.altText || msg.gift.name || 'ギフト';
+      img.addEventListener('error', () => img.remove());
+      giftRow.appendChild(img);
+    }
+    const metaParts = [];
+    if (Number(msg.gift.comboCount) > 1) metaParts.push(`x${Number(msg.gift.comboCount)}`);
+    if (msg.gift.jewelsAmount != null && msg.gift.jewelsAmount !== '') {
+      metaParts.push(`${msg.gift.jewelsAmount} Jewels`);
+    }
+    if (metaParts.length) {
+      const meta = document.createElement('span');
+      meta.className = 'gift-meta';
+      meta.textContent = metaParts.join(' · ');
+      giftRow.appendChild(meta);
+    }
+    if (giftRow.childNodes.length) content.appendChild(giftRow);
+  }
+
+  if (msg.sticker?.imageUrl) {
+    const stickerRow = document.createElement('div');
+    stickerRow.className = 'sticker-row';
+    const img = document.createElement('img');
+    img.className = 'sticker-image';
+    img.src = msg.sticker.imageUrl;
+    img.alt = msg.sticker.altText || msg.text || 'Super Sticker';
+    img.addEventListener('error', () => img.remove());
+    stickerRow.appendChild(img);
+    content.appendChild(stickerRow);
+  }
 
   const actions = document.createElement('div');
   actions.className = 'chat-actions';

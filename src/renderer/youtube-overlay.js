@@ -79,7 +79,36 @@ function durationForMessage(msg) {
     const tierMs = Number(tier?.durationMs);
     if (Number.isFinite(tierMs) && tierMs > 0) showDuration = tierMs;
   }
+  if (showDuration > 0 && msg?.gift) {
+    const giftMs = parseGiftDurationMs(msg.gift);
+    if (giftMs > 0) showDuration = giftMs;
+  }
   return showDuration;
+}
+
+function parseGiftDurationMs(gift) {
+  const raw = String(gift?.duration || '').trim();
+  const m = raw.match(/^(\d+(?:\.\d+)?)s$/i);
+  if (!m) return 0;
+  const ms = Math.round(Number(m[1]) * 1000);
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
+
+function giftMetaText(gift) {
+  if (!gift) return '';
+  const parts = [];
+  if (Number(gift.comboCount) > 1) parts.push(`x${Number(gift.comboCount)}`);
+  if (Number.isFinite(Number(gift.jewelsAmount)) && gift.jewelsAmount != null && gift.jewelsAmount !== '') {
+    parts.push(`${Number(gift.jewelsAmount)} Jewels`);
+  }
+  return parts.join(' · ');
+}
+
+function findVisibleChatItem(msgId) {
+  const id = String(msgId || '');
+  if (!id) return null;
+  return [...container.querySelectorAll('.chat-item:not(.removing)')]
+    .find((el) => el.dataset.msgId === id) || null;
 }
 
 function clearItemTimer(el) {
@@ -110,8 +139,23 @@ function rescheduleVisibleItems() {
 // ============================================================
 // コメント追加
 // ============================================================
+function isDisplayableChat(msg) {
+  if (!msg || typeof msg !== 'object') return false;
+  if (msg.superChat || msg.gift || msg.sticker || msg.isSystemEvent) return true;
+  return String(msg.text || '').trim().length > 0;
+}
+
 function addMessage(msg) {
+  if (!isDisplayableChat(msg)) return;
   const maxComments  = Math.max(1, Number(cfg?.display?.maxComments) || 8);
+  const existing = findVisibleChatItem(msg?.id);
+  if (existing) {
+    const next = createChatItem(msg);
+    existing.replaceWith(next);
+    liveItems.set(next, { shownAt: Date.now(), msg, timerId: 0 });
+    scheduleItem(next);
+    return;
+  }
 
   const el = createChatItem(msg);
   liveItems.set(el, { shownAt: Date.now(), msg, timerId: 0 });
@@ -167,13 +211,18 @@ function showMembershipBanner(msg) {
 
 function createChatItem(msg) {
   const item = document.createElement('div');
-  item.className = 'chat-item' + (msg.superChat ? ' superchat' : '');
+  item.className = 'chat-item'
+    + (msg.superChat ? ' superchat' : '')
+    + (msg.gift || msg.type === 'giftEvent' ? ' gift' : '')
+    + (msg.isSystemEvent || String(msg.type || '').includes('sponsorOnlyMode') || msg.type === 'chatModeChangeEvent' ? ' system' : '');
+  if (msg?.id) item.dataset.msgId = String(msg.id);
+  if (msg?.author?.id) item.dataset.authorId = String(msg.author.id);
   if (msg.superChat) applySuperChatTierStyle(item, msg);
 
   const avatar = document.createElement('img');
   avatar.className = 'avatar';
-  avatar.src = msg.author.iconUrl || '';
-  avatar.alt = msg.author.name;
+  avatar.src = msg.author?.iconUrl || '';
+  avatar.alt = msg.author?.name || '';
   avatar.loading = 'lazy';
   avatar.onerror = () => { avatar.style.display = 'none'; };
 
@@ -185,20 +234,20 @@ function createChatItem(msg) {
 
   const username = document.createElement('span');
   username.className = 'username';
-  username.textContent = msg.author.name;
+  username.textContent = msg.author?.name || '—';
   header.appendChild(username);
 
-  if (msg.author.isOwner) {
+  if (msg.author?.isOwner) {
     appendRoleBadge(header, 'owner');
-  } else if (msg.author.isModerator) {
+  } else if (msg.author?.isModerator) {
     appendRoleBadge(header, 'moderator');
-  } else if (msg.author.isMember) {
+  } else if (msg.author?.isMember) {
     appendRoleBadge(header, 'member');
   }
 
-  if (msg.author.isFirstTime) {
+  if (msg.author?.isFirstTime) {
     appendRoleBadge(header, 'first');
-  } else if (msg.author.isRegular) {
+  } else if (msg.author?.isRegular) {
     appendRoleBadge(header, 'regular');
   }
 
@@ -208,6 +257,34 @@ function createChatItem(msg) {
   text.className   = 'msg-text' + (msg.isEmojiOnly ? ' emoji-only' : '');
   text.textContent = msg.text;
   body.appendChild(text);
+
+  if (msg.gift?.imageUrl) {
+    const giftImg = document.createElement('img');
+    giftImg.className = 'gift-image';
+    giftImg.src = msg.gift.imageUrl;
+    giftImg.alt = msg.gift.altText || msg.gift.name || 'ギフト';
+    giftImg.decoding = 'async';
+    giftImg.onerror = () => { giftImg.remove(); };
+    body.appendChild(giftImg);
+  }
+
+  if (msg.sticker?.imageUrl) {
+    const stickerImg = document.createElement('img');
+    stickerImg.className = 'sticker-image';
+    stickerImg.src = msg.sticker.imageUrl;
+    stickerImg.alt = msg.sticker.altText || msg.text || 'Super Sticker';
+    stickerImg.decoding = 'async';
+    stickerImg.onerror = () => { stickerImg.remove(); };
+    body.appendChild(stickerImg);
+  }
+
+  const giftMeta = giftMetaText(msg.gift);
+  if (giftMeta) {
+    const meta = document.createElement('div');
+    meta.className = 'gift-meta';
+    meta.textContent = giftMeta;
+    body.appendChild(meta);
+  }
 
   if (msg.superChat) {
     const amount = document.createElement('div');
@@ -271,6 +348,22 @@ function removeItem(item) {
   item.addEventListener('animationend', () => item.remove(), { once: true });
 }
 
+function removeMessagesById(msgId) {
+  const id = String(msgId || '');
+  if (!id) return;
+  container.querySelectorAll('.chat-item').forEach((el) => {
+    if (el.dataset.msgId === id) removeItem(el);
+  });
+}
+
+function removeMessagesByAuthor(authorId) {
+  const id = String(authorId || '');
+  if (!id) return;
+  container.querySelectorAll('.chat-item').forEach((el) => {
+    if (el.dataset.authorId === id) removeItem(el);
+  });
+}
+
 // ============================================================
 // WebSocket 接続（Electron アプリ内から ws://127.0.0.1:3002 で配信）
 // ============================================================
@@ -298,6 +391,8 @@ return;
         setPins(packet.pins ?? (packet.pinned ? [packet.pinned] : []));
         break;
       case 'message': addMessage(packet.data); break;
+      case 'delete': removeMessagesById(packet.data?.id); break;
+      case 'deleteAuthor': removeMessagesByAuthor(packet.data?.authorId); break;
       case 'membership': showMembershipBanner(packet.data); break;
       case 'config':  applyConfig(packet.data); break;
       case 'pins':    setPins(packet.data); break;

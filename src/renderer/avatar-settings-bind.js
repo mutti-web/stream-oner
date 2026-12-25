@@ -251,6 +251,17 @@
         '</div>',
     });
     body += fieldRow({
+      label: '声で体が揺れる量',
+      desc: '口パク・発話判定はそのまま。jiggle・髪バウンス・sway の音反応だけに掛かります。1=従来どおり、0=口だけ動く',
+      control: numberField(prefix, 'audioBodyGain', '体揺れ倍率', { step: '0.05', min: 0, max: 2, value: '1' }),
+    });
+    body += toggleField(
+      prefix,
+      'selfVoiceMode',
+      '自分の声モード',
+      'ON だと体揺れ倍率をさらに弱めます（口パクはフル）。TTS／自分マイクで体が跳ねるとき用',
+    );
+    body += fieldRow({
       label: 'まばたき間隔',
       desc: '三角分布で自然な間隔になります（最小〜最大の範囲内で中央付近に寄ります）',
       control:
@@ -292,6 +303,11 @@
           numberField(prefix, 'hairSpringSpeed', '追従の速さ', { step: '0.05', min: 0, max: 1, value: '0.55' }) +
           numberField(prefix, 'hairSpringDamp', '減衰', { step: '0.05', min: 0, max: 1, value: '0.55' }) +
         '</div>',
+    });
+    body += fieldRow({
+      label: '髪の毛先寄り（Pixi）',
+      desc: '0=従来どおり。上げると根元は頭に付きやすく、毛先のしなり（sway）が相対的に強くなります',
+      control: numberField(prefix, 'hairTipBias', '毛先バイアス', { step: '0.05', min: 0, max: 1, value: '0' }),
     });
     body += toggleField(prefix, 'faceMaskEnabled', '顔マスク（Pixi）', '目・口・鼻・瞳を face（なければ body）の不透明部分でクリップ（既定OFF。顔 Mesh と同時には使えません）');
     body += toggleField(prefix, 'faceMeshEnabled', '顔 Mesh（Pixi）', '顔テクスチャを格子変形して首振りの立体感を出す（既定OFF。ON 時は顔マスクは自動で無効。耳が顔 PNG に含まれると耳も歪みます）');

@@ -39,4 +39,16 @@ describe('RemoteEventHub chat throttle', () => {
     assert.equal(remote[0][1].id, '5');
     assert.equal(remote[max - 1][1].id, String(max + 4));
   });
+
+  it('flushes queued chat before a deletion so a removed comment is not re-shown', () => {
+    const hub = new RemoteEventHub();
+    const remote = [];
+    hub.addRemoteSender((ch, data) => remote.push([ch, data]));
+    hub.publish('yt-message', { id: 'm1' });
+    hub.publish('yt-message-deleted', { id: 'm1' });
+    assert.deepEqual(remote, [
+      ['yt-message', { id: 'm1' }],
+      ['yt-message-deleted', { id: 'm1' }],
+    ]);
+  });
 });

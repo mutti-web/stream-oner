@@ -174,6 +174,14 @@ function setupYtBridge() {
       console.warn('[YT] message 配信エラー:', e?.message || e);
     }
   });
+  ctx.ytManager.on('message-deleted', (payload) => {
+    try {
+      if (!ctx.isYoutubeFeatureEnabled()) return;
+      ctx.broadcastToDashboard('yt-message-deleted', payload);
+    } catch (e) {
+      console.warn('[YT] 削除配信エラー:', e?.message || e);
+    }
+  });
   ctx.ytManager.on('membership-event', (msg) => {
     try {
       if (!ctx.isYoutubeFeatureEnabled()) return;

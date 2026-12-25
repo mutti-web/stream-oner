@@ -176,6 +176,34 @@ const MOCK_PREVIEW_CHAT_MESSAGES = [
     author: { name: '投げ銭ユーザー', id: 'UC_sc', iconUrl: '' },
     superChat: { amountDisplayString: '¥500' },
   },
+  {
+    id: 'preview-msg-4',
+    type: 'superStickerEvent',
+    text: 'sparkle cat',
+    author: { name: 'ステッカーユーザー', id: 'UC_sticker', iconUrl: '' },
+    superChat: { amountDisplayString: '¥200' },
+    sticker: {
+      altText: 'sparkle cat',
+      imageUrl: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" rx="8" fill="#f59e0b"/><text x="28" y="34" text-anchor="middle" font-size="18" fill="#111">ST</text></svg>'),
+    },
+  },
+  {
+    id: 'preview-msg-5',
+    type: 'chatModeChangeEvent',
+    isSystemEvent: true,
+    text: 'メンバー限定モードが開始されました',
+    author: { name: 'システム', id: '', iconUrl: '' },
+  },
+];
+
+const MOCK_PREVIEW_MEMBERSHIP = [
+  {
+    id: 'preview-member-gift',
+    type: 'membershipGiftingEvent',
+    isMembershipEvent: true,
+    text: '5 人にメンバーギフト',
+    author: { name: 'ギフト贈呈者', id: 'UC_gift_member', iconUrl: '' },
+  },
 ];
 
 function sendPreviewChatMessages(ws) {
@@ -185,6 +213,13 @@ function sendPreviewChatMessages(ws) {
         ws.send(JSON.stringify({ type: 'yt-message', data: msg }));
       }
     }, 350 + i * 400);
+  });
+  MOCK_PREVIEW_MEMBERSHIP.forEach((msg, i) => {
+    setTimeout(() => {
+      if (ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'yt-membership', data: msg }));
+      }
+    }, 350 + (MOCK_PREVIEW_CHAT_MESSAGES.length + i) * 400);
   });
 }
 

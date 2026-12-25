@@ -243,6 +243,22 @@
     });
   }
 
+  /**
+   * 毛先バイアス（0=現状）。falloff を増やし follow を少し落とす。
+   * tipBias=0 なら入力をそのまま返す（参照のまま／浅いコピー）。
+   * @param {object} opts resolveSwayOpts 済み想定
+   * @param {number} tipBias 0..1
+   */
+  function applyHairTipBias(opts, tipBias) {
+    const b = clamp(Number(tipBias) || 0, 0, 1);
+    if (!(b > 0) || !opts) return opts;
+    return resolveSwayOpts({
+      ...opts,
+      falloff: clamp((Number(opts.falloff) || 0) + b * 1.5, 0, 3),
+      follow: clamp((Number(opts.follow) || 0) * (1 - b * 0.35), 0, 1),
+    });
+  }
+
   return {
     DEFAULTS,
     clamp,
@@ -256,5 +272,6 @@
     computeSwayAngle,
     isSwayEnabled,
     swayOptsFromCustom,
+    applyHairTipBias,
   };
 }));

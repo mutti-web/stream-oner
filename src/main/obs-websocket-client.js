@@ -247,7 +247,7 @@ class ObsWebSocketClient extends EventEmitter {
     const authRequired = !!(authentication?.challenge && authentication?.salt);
 
     if (authRequired && !password) {
-      const err = 'OBS で認証が有効です。設定の「OBS連携 → 詳細設定」に WebSocket パスワードを入力してください（OBS の「接続情報を表示」からコピー）';
+      const err = 'OBS で認証が有効です。設定の「接続」タブの OBS WebSocket にパスワードを入力してください（OBS の「接続情報を表示」からコピー）';
       this._cleanupSocket();
       this._setDisconnected(err);
       this._connectFinish?.({ success: false, error: err });

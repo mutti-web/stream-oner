@@ -78,6 +78,7 @@ class RemoteDashboardApi {
       yt: {
         pollerRunning: !!yt.pollerRunning,
         serverRunning: !!yt.serverRunning,
+        chatPhase: yt.chatPhase || null,
         error: yt.error || null,
         videoId: ytCfg.videoId || '',
         hasApiKey: !!ytCfg.hasApiKey,
