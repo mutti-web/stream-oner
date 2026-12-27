@@ -34,6 +34,31 @@ function formatRemoteActionToast(data = {}) {
   return window.DashboardChat.formatRemoteActionToast(data);
 }
 
+function showLocalNotice(message, ms = 4000) {
+  const el = $('actor-toast');
+  if (!el || !message) return;
+  el.textContent = message;
+  el.hidden = false;
+  if (actorToastTimer) clearTimeout(actorToastTimer);
+  actorToastTimer = setTimeout(() => { el.hidden = true; }, ms);
+}
+
+function setConnBanner(on) {
+  const el = $('conn-banner');
+  if (el) el.hidden = !on;
+}
+
+async function postAction(path, body, failMessage) {
+  try {
+    const r = await api(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
+    if (r && r.success === false) showLocalNotice(r.error || failMessage);
+    return r;
+  } catch (e) {
+    showLocalNotice(e.message || failMessage);
+    return { success: false, error: e.message };
+  }
+}
+
 function showActorToast(data) {
   if (!data) return;
   if (data.sessionId && sessionId && data.sessionId === sessionId) return;
@@ -595,8 +620,11 @@ function buildChatItemEl(msg) {
   const stickerImg = msg.sticker?.imageUrl
     ? `<img class="sticker-image" src="${escapeHtml(msg.sticker.imageUrl)}" alt="">`
     : '';
+  const scAmount = msg.superChat?.amountDisplayString
+    ? `<span class="sc-amount">${escapeHtml(msg.superChat.amountDisplayString)}</span>`
+    : '';
   el.innerHTML = `
-    <div class="author">${escapeHtml(msg.author?.name || '—')}</div>
+    <div class="author">${escapeHtml(msg.author?.name || '—')}${scAmount}</div>
     <div class="text">${escapeHtml(msg.text || '')}</div>
     ${giftImg || giftMeta.length ? `<div class="gift-row">${giftImg}<span class="gift-meta">${escapeHtml(giftMeta.join(' · '))}</span></div>` : ''}
     ${stickerImg ? `<div class="sticker-row">${stickerImg}</div>` : ''}
@@ -723,7 +751,9 @@ function connectWs() {
       logout();
       return;
     }
-    if (token) setTimeout(connectWs, 3000);
+    if (!token) return;
+    setConnBanner(true);
+    setTimeout(connectWs, 3000);
   };
 }
 
@@ -736,6 +766,7 @@ function handleWs(msg) {
       logout();
       break;
     case 'state-snapshot':
+      setConnBanner(false);
       applyState(msg.data);
       break;
     case 'obs-output-state-changed':
@@ -931,6 +962,7 @@ function logout() {
   revokeReactionThumbs();
   token = '';
   sessionId = '';
+  setConnBanner(false);
   localStorage.removeItem(TOKEN_KEY);
   if (ws) try { ws.close(); } catch (_) { /* ignore */ }
   ws = null;
@@ -1039,26 +1071,25 @@ function bindUi() {
     btn.addEventListener('click', () => setActiveTab(btn.dataset.tab));
   });
 
-  $('btn-obs-connect')?.addEventListener('click', () => {
-    api('/remote/obs/connect', { method: 'POST', body: '{}' }).then(() => refreshScenes());
+  $('btn-obs-connect')?.addEventListener('click', async () => {
+    const r = await postAction('/remote/obs/connect', {}, 'OBS に接続できませんでした');
+    if (r?.success !== false) refreshScenes();
   });
   $('sel-scene')?.addEventListener('change', (e) => {
     const sceneName = e.target.value;
-    if (sceneName) {
-      api('/remote/obs/scene', { method: 'POST', body: JSON.stringify({ sceneName }) });
-    }
+    if (sceneName) postAction('/remote/obs/scene', { sceneName }, 'シーンを変更できませんでした');
   });
   document.querySelectorAll('.btn-mute').forEach((btn) => {
     btn.addEventListener('click', () => {
       const slot = btn.dataset.slot;
       const muted = slot === 'p2' ? state?.obs?.p2Muted : state?.obs?.p1Muted;
-      api('/remote/obs/mute', { method: 'POST', body: JSON.stringify({ slot, muted: !muted }) });
+      postAction('/remote/obs/mute', { slot, muted: !muted }, 'ミュートを変更できませんでした');
     });
   });
   $('btn-yt-toggle')?.addEventListener('click', async () => {
     const running = state?.yt?.pollerRunning;
     if (running) {
-      api('/remote/yt/stop', { method: 'POST', body: '{}' });
+      postAction('/remote/yt/stop', {}, 'チャット取得を停止できませんでした');
       return;
     }
     if (!window.YoutubeChatStartFlow || !window.RemoteYtStartUi) {
@@ -1090,14 +1121,11 @@ function bindUi() {
   });
 
   const suiteHandler = () => {
-    api('/remote/suite-flags', {
-      method: 'POST',
-      body: JSON.stringify({
-        discordEnabled: $('sw-discord')?.checked,
-        youtubeEnabled: $('sw-youtube')?.checked,
-        avatarEnabled: $('sw-avatar')?.checked,
-      }),
-    });
+    postAction('/remote/suite-flags', {
+      discordEnabled: $('sw-discord')?.checked,
+      youtubeEnabled: $('sw-youtube')?.checked,
+      avatarEnabled: $('sw-avatar')?.checked,
+    }, '表示の切り替えに失敗しました');
   };
   ['sw-discord', 'sw-youtube', 'sw-avatar'].forEach((id) => {
     $(id)?.addEventListener('change', suiteHandler);

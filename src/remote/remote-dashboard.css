@@ -245,6 +245,15 @@ h2 {
   font-size: 1rem;
   color: var(--md-sys-color-on-surface);
 }
+.conn-banner {
+  margin: 0;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--md-sys-color-error) 18%, var(--md-sys-color-surface-container));
+  color: var(--md-sys-color-error);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+}
 
 .tab-panels {
   flex: 1;
@@ -585,10 +594,19 @@ h2 {
 }
 .chat-item.is-highlight-pending { opacity: 0.7; }
 .chat-item .author {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-weight: 700;
   color: var(--md-sys-color-primary);
   font-size: 0.85rem;
   margin-bottom: 4px;
+}
+.chat-item .sc-amount {
+  color: var(--app-color-superchat, #fbbf24);
+  font-weight: 700;
+  font-size: 0.82rem;
 }
 .chat-item .text {
   font-size: 0.9rem;

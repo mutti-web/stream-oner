@@ -74,6 +74,20 @@ const btnObsMuteP2 = document.getElementById('btn-obs-mute-p2');
 const btnObsRefreshInputs = document.getElementById('btn-obs-refresh-inputs');
 const dashObsConnectedWrap = document.getElementById('dash-obs-connected-wrap');
 const dashObsMicDetails = document.getElementById('dash-obs-mic-details');
+const dashYtVideoDetails = document.getElementById('dash-yt-video-details');
+for (const det of [dashYtVideoDetails, dashObsMicDetails].filter(Boolean)) {
+  det.addEventListener('toggle', () => {
+    if (!det.open) return;
+    for (const other of [dashYtVideoDetails, dashObsMicDetails]) {
+      if (other && other !== det) other.open = false;
+    }
+  });
+}
+document.addEventListener('click', (e) => {
+  for (const det of [dashYtVideoDetails, dashObsMicDetails]) {
+    if (det?.open && !det.contains(e.target)) det.open = false;
+  }
+});
 const dashObsSetupHint = document.getElementById('dash-obs-setup-hint');
 const dashObsError = document.getElementById('dash-obs-error');
 const dashMuteInline = document.getElementById('dash-mute-inline');
@@ -92,6 +106,7 @@ let obsState = {
 let obsConfig = { micSourceP1: '', micSourceP2: '' };
 let obsMicEditing = { p1: false, p2: false };
 let suppressObsSceneSync = false;
+let selectWriteHold = 0;
 
 function getMicSlotEls(slot) {
   const s = slot === 'p2' ? 'p2' : 'p1';
@@ -235,6 +250,28 @@ function closeViewerModal() {
   modalChannelId = null;
 }
 
+function createAvatarFallback(className, displayName) {
+  const span = document.createElement('span');
+  span.className = `${className} avatar-fallback`;
+  span.setAttribute('aria-hidden', 'true');
+  const ch = String(displayName || '').trim().charAt(0);
+  span.textContent = ch || '•';
+  return span;
+}
+
+function createAvatarEl(iconUrl, className, displayName) {
+  const url = String(iconUrl || '').trim();
+  if (!url) return createAvatarFallback(className, displayName);
+  const img = document.createElement('img');
+  img.className = className;
+  img.src = url;
+  img.alt = '';
+  img.addEventListener('error', () => {
+    img.replaceWith(createAvatarFallback(className, displayName));
+  }, { once: true });
+  return img;
+}
+
 function renderParticipants(list) {
   participantCount.textContent = `${list.length}人`;
   participantList.innerHTML = '';
@@ -248,9 +285,7 @@ function renderParticipants(list) {
     const row = document.createElement('div');
     row.className = 'participant-item';
     row.dataset.channelId = p.id;
-    const img = document.createElement('img');
-    img.className = 'p-avatar';
-    img.src = p.iconUrl || '';
+    const img = createAvatarEl(p.iconUrl, 'p-avatar', p.name);
     const info = document.createElement('div');
     info.className = 'p-info';
     const name = document.createElement('div');
@@ -630,10 +665,7 @@ function createMsgElement(msg) {
   }
   if (msg.author?.id) item.dataset.authorId = msg.author.id;
 
-  const avatar = document.createElement('img');
-  avatar.className = 'avatar';
-  avatar.src = msg.author?.iconUrl || '';
-  avatar.alt = '';
+  const avatar = createAvatarEl(msg.author?.iconUrl, 'avatar', msg.author?.name);
 
   const content = document.createElement('div');
   content.className = 'msg-content';
@@ -1031,7 +1063,25 @@ function fillObsSelectOptions(select, items, selectedValue, emptyLabel) {
     opt.innerHTML = `<div slot="headline">${name}</div>`;
     select.appendChild(opt);
   }
-  select.value = selectedValue || '';
+  commitSelectValue(select, selectedValue || '');
+}
+
+/** オプション追加直後は表示文字が空のままになるため、描画後にもう一度入れる */
+function commitSelectValue(select, value) {
+  if (!select) return;
+  const next = value || '';
+  const write = () => {
+    if (!select.isConnected) return;
+    selectWriteHold += 1;
+    select.value = next;
+    if (next && !select.displayText) {
+      select.value = '';
+      select.value = next;
+    }
+    requestAnimationFrame(() => { selectWriteHold -= 1; });
+  };
+  write();
+  requestAnimationFrame(write);
 }
 
 function setObsMuteButton(btn, muted, enabled) {
@@ -1117,7 +1167,7 @@ function applyObsStatus(st) {
   updateTimerDisplay();
   if (st.currentSceneName && dashObsScene && dashObsScene.value !== st.currentSceneName) {
     suppressObsSceneSync = true;
-    dashObsScene.value = st.currentSceneName;
+    commitSelectValue(dashObsScene, st.currentSceneName);
     suppressObsSceneSync = false;
   }
 }
@@ -1198,7 +1248,7 @@ function bindObsDashboard() {
   btnObsRefreshInputs?.addEventListener('click', () => refreshObsAudioInputs());
 
   dashObsScene?.addEventListener('change', async () => {
-    if (suppressObsSceneSync) return;
+    if (suppressObsSceneSync || selectWriteHold) return;
     const name = dashObsScene.value;
     if (!name || name === obsState.currentSceneName) return;
     const r = await api.obsSetCurrentScene(name).catch((e) => ({ success: false, error: e.message }));
@@ -1212,6 +1262,7 @@ function bindObsDashboard() {
   });
 
   const onMicSourceChange = async (slot, selectEl) => {
+    if (selectWriteHold) return;
     const key = slot === 'p2' ? 'micSourceP2' : 'micSourceP1';
     obsConfig[key] = selectEl?.value || '';
     await api.obsSaveConfig({ [key]: obsConfig[key] });
@@ -1273,7 +1324,7 @@ function bindObsDashboard() {
     obsState.currentSceneName = s.sceneName;
     if (dashObsScene && dashObsScene.value !== s.sceneName) {
       suppressObsSceneSync = true;
-      dashObsScene.value = s.sceneName;
+      commitSelectValue(dashObsScene, s.sceneName);
       suppressObsSceneSync = false;
     }
   });
@@ -1300,8 +1351,6 @@ function bindObsDashboard() {
     document.getElementById(id).addEventListener('change', () => { saveSuiteFromDashboard(); });
   });
 
-  const st = await api.getYtStatus();
-  updateYtStatus(st);
   updatePinUI(await api.getYtPinned());
   const cfg = await api.getYtConfig();
   ytConfigCache = { videoId: cfg.videoId || '', hasApiKey: !!cfg.hasApiKey };
@@ -1309,6 +1358,7 @@ function bindObsDashboard() {
   updateYtVideoSummary();
   applyBadgeLabelsFromConfig(cfg);
   applyNgFilterFromConfig(cfg);
+  updateYtStatus(await api.getYtStatus());
   bindNgFilterPanel();
   bindSessionLogPanel();
   applySessionLogStatus(await api.getSessionLogStatus().catch(() => ({})));
@@ -1354,6 +1404,7 @@ function bindObsDashboard() {
     updateYtVideoSummary();
     applyBadgeLabelsFromConfig(cfg);
     applyNgFilterFromConfig(cfg);
+    updateYtStatus(ytStatus);
     if (cfg?.sessionLogLagOffsetMs !== undefined && lastSessionLog) {
       api.getLastSessionLog().then((s) => {
         lastSessionLog = s;

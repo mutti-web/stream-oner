@@ -151,5 +151,12 @@ describe('A4 chat phase labels', () => {
     assert.equal(waiting.text, '待機中');
     assert.equal(reconnecting.title, 'チャット取得：再接続中');
     assert.equal(reconnecting.kind, 'warn');
+    const runningWithoutId = ui.ytBadge({
+      ytCfg: {},
+      pollerRunning: true,
+      chatPhase: 'running',
+    });
+    assert.equal(runningWithoutId.text, '稼働中');
+    assert.notEqual(runningWithoutId.text, 'ID未設定');
   });
 });

@@ -6,10 +6,21 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
-      width: 1920px;
-      height: 1080px;
+      width: 100%;
+      height: 100%;
       overflow: hidden;
       background: #1a1a22;
+    }
+    .rehearsal-stage {
+      position: absolute;
+      top: calc(50% + 42px);
+      left: 50%;
+      width: 1920px;
+      height: 1080px;
+      transform: translate(-50%, -50%) scale(1);
+      transform-origin: center center;
+      background: #1a1a22;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
     }
     .rehearsal-badge {
       position: fixed;
@@ -54,17 +65,18 @@
     .layer-label {
       display: none;
       position: absolute;
-      top: 6px;
-      left: 6px;
+      top: -28px;
+      left: 0;
       z-index: 6;
       padding: 4px 10px;
       border-radius: 6px;
-      background: rgba(0, 0, 0, 0.72);
+      background: rgba(0, 0, 0, 0.85);
       color: #fbbf24;
       font: 700 13px/1.3 system-ui, sans-serif;
       letter-spacing: 0.04em;
       pointer-events: none;
       user-select: none;
+      white-space: nowrap;
     }
     body.rehearsal-edit .layer-label {
       display: block;
@@ -95,11 +107,14 @@
       z-index: 110;
       display: flex;
       align-items: center;
-      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px 10px;
+      max-width: calc(100vw - 24px);
       pointer-events: auto;
-      padding: 8px 12px;
+      padding: 8px 14px;
       border-radius: 12px;
-      background: rgba(0, 0, 0, 0.72);
+      background: rgba(0, 0, 0, 0.78);
       border: 1px solid rgba(251, 191, 36, 0.35);
     }
     .rehearsal-mode-pill {
@@ -131,8 +146,8 @@
     }
     .rehearsal-toolbar-hint {
       font: 500 13px/1.4 system-ui, sans-serif;
-      color: rgba(255, 255, 255, 0.72);
-      max-width: 280px;
+      color: rgba(255, 255, 255, 0.78);
+      white-space: nowrap;
     }
     /* SUITE_LAYOUT_INJECT */
     #host-discord {
@@ -158,20 +173,22 @@
     <button type="button" id="rehearsal-focus-settings" disabled>設定で編集</button>
     <span class="rehearsal-toolbar-hint" id="rehearsal-toolbar-hint">本番と同じく OFF のパネルは非表示です</span>
   </div>
-  <div class="layer-host" id="host-discord" data-panel="discord">
-    <span class="layer-label">Discord</span>
-    <iframe id="layer-discord" class="layer" title="Discord" src="http://127.0.0.1:3000/overlay"></iframe>
-    <span class="layer-resize" data-resize title="ドラッグでサイズ変更"></span>
-  </div>
-  <div class="layer-host" id="host-youtube" data-panel="youtube">
-    <span class="layer-label">YouTube チャット</span>
-    <iframe id="layer-youtube" class="layer" title="YouTube" src="http://127.0.0.1:3002/overlay?rehearsal=1"></iframe>
-    <span class="layer-resize" data-resize title="ドラッグでサイズ変更"></span>
-  </div>
-  <div class="layer-host" id="host-avatar" data-panel="avatar">
-    <span class="layer-label">アバター</span>
-    <iframe id="layer-avatar" class="layer" title="Avatar" src="http://127.0.0.1:3003/overlay"></iframe>
-    <span class="layer-resize" data-resize title="ドラッグでサイズ変更"></span>
+  <div class="rehearsal-stage" id="rehearsal-stage">
+    <div class="layer-host" id="host-discord" data-panel="discord">
+      <span class="layer-label">Discord</span>
+      <iframe id="layer-discord" class="layer" title="Discord" src="http://127.0.0.1:3000/overlay"></iframe>
+      <span class="layer-resize" data-resize title="ドラッグでサイズ変更"></span>
+    </div>
+    <div class="layer-host" id="host-youtube" data-panel="youtube">
+      <span class="layer-label">YouTube チャット</span>
+      <iframe id="layer-youtube" class="layer" title="YouTube" src="http://127.0.0.1:3002/overlay?rehearsal=1"></iframe>
+      <span class="layer-resize" data-resize title="ドラッグでサイズ変更"></span>
+    </div>
+    <div class="layer-host" id="host-avatar" data-panel="avatar">
+      <span class="layer-label">アバター</span>
+      <iframe id="layer-avatar" class="layer" title="Avatar" src="http://127.0.0.1:3003/overlay"></iframe>
+      <span class="layer-resize" data-resize title="ドラッグでサイズ変更"></span>
+    </div>
   </div>
   <script src="/rehearsal-preview.js"></script>
 </body>

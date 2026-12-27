@@ -80,18 +80,18 @@
     if (!featureOn) {
       return { kind: 'off', title: 'チャットは OFF です' };
     }
-    if (!ytVideoIdReady(ytCfg) && !oauthLinked) {
-      return { kind: 'warn', title: '動画 ID 未設定（接続タブで YouTube 連携も可）' };
-    }
-    if (error && !pollerRunning) {
-      return { kind: 'err', title: error };
-    }
     if (pollerRunning) {
       const label = ytPhaseLabel(chatPhase);
       return {
         kind: label === '稼働中' ? 'ok' : 'warn',
         title: `チャット取得：${label}`,
       };
+    }
+    if (!ytVideoIdReady(ytCfg) && !oauthLinked) {
+      return { kind: 'warn', title: '動画 ID 未設定（接続タブで YouTube 連携も可）' };
+    }
+    if (error) {
+      return { kind: 'err', title: error };
     }
     return { kind: 'warn', title: 'チャット取得：停止中（「開始」で取得）' };
   }
@@ -125,9 +125,6 @@
   }
 
   function ytBadge({ ytCfg, pollerRunning, error, oauthLinked, chatPhase }) {
-    if (!ytVideoIdReady(ytCfg) && !oauthLinked) {
-      return { text: 'ID未設定', cls: 'is-warn', title: '動画 ID を設定するか、接続タブで YouTube と連携' };
-    }
     if (pollerRunning) {
       const label = ytPhaseLabel(chatPhase);
       return {
@@ -135,6 +132,9 @@
         cls: label === '稼働中' ? 'is-ok' : 'is-warn',
         title: `チャット取得：${label}`,
       };
+    }
+    if (!ytVideoIdReady(ytCfg) && !oauthLinked) {
+      return { text: 'ID未設定', cls: 'is-warn', title: '動画 ID を設定するか、接続タブで YouTube と連携' };
     }
     if (error) return { text: 'エラー', cls: 'is-err', title: error };
     return { text: '停止中', cls: 'is-warn', title: 'チャット取得：停止中' };

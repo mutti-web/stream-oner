@@ -21,13 +21,51 @@
   }
 
   const fbTimers = {};
+  const FB_OK_MS = 4000;
+  const FB_ERR_MS = 8000;
+
+  function feedbackKind(type) {
+    return type === 'err' ? 'err' : 'ok';
+  }
+
+  function feedbackIsOnScreen(el) {
+    if (!el?.isConnected) return false;
+    const panel = el.closest('.tab-panel');
+    if (panel && !panel.classList.contains('active')) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    return rect.top >= 0 && rect.bottom <= window.innerHeight;
+  }
+
+  function showFbToast(msg, kind) {
+    if (typeof document === 'undefined') return;
+    let toast = document.getElementById('app-fb-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'app-fb-toast';
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('aria-live', 'polite');
+      document.body.appendChild(toast);
+    }
+    toast.textContent = msg;
+    toast.className = `app-fb app-fb-toast ${kind}`;
+    clearTimeout(fbTimers.toast);
+    fbTimers.toast = setTimeout(() => {
+      toast.className = 'app-fb app-fb-toast';
+    }, kind === 'err' ? FB_ERR_MS : FB_OK_MS);
+  }
+
   function showFb(id, msg, type = 'ok') {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = msg;
-    el.className = 'app-fb ' + type;
-    clearTimeout(fbTimers[id]);
-    fbTimers[id] = setTimeout(() => { el.className = 'app-fb'; }, 3000);
+    const kind = feedbackKind(type);
+    const el = typeof document !== 'undefined' && id ? document.getElementById(id) : null;
+    if (el) {
+      el.textContent = msg;
+      el.className = `app-fb ${kind}`;
+      clearTimeout(fbTimers[id]);
+      fbTimers[id] = setTimeout(() => { el.className = 'app-fb'; }, kind === 'err' ? FB_ERR_MS : FB_OK_MS);
+    }
+    // 別タブや画面外の欄は見えないので、そのときだけ画面下に出す
+    if (!feedbackIsOnScreen(el)) showFbToast(msg, kind);
   }
 
   function copyTextToClipboard(text, onDone) {

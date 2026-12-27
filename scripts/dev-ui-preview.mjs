@@ -146,6 +146,7 @@ const MOCK_REMOTE_STATE = {
   participants: [
     { id: 'UC_preview', name: 'プレビュー視聴者', iconUrl: '', sessionComments: 2 },
   ],
+  recentMessages: [],
 };
 
 /** @type {typeof MOCK_REMOTE_STATE} */
@@ -206,6 +207,11 @@ const MOCK_PREVIEW_MEMBERSHIP = [
     text: '5 人にメンバーギフト',
     author: { name: 'ギフト贈呈者', id: 'UC_gift_member', iconUrl: '' },
   },
+];
+
+previewRemoteState.recentMessages = [
+  ...MOCK_PREVIEW_CHAT_MESSAGES,
+  ...MOCK_PREVIEW_MEMBERSHIP,
 ];
 
 function sendPreviewChatMessages(ws) {
@@ -273,20 +279,9 @@ function rewritePreviewOverlayFrames(html) {
 }
 
 function injectRehearsalPreview(html) {
-  let out = rewritePreviewOverlayFrames(
-    suiteLayout.injectLayoutIntoHtml(html, previewObsLayout, { rehearsal: true }),
-  );
-  const boot = [
-    '<script>window.__UI_PREVIEW__=true;</script>',
-    '<style>',
-    '  html.ui-preview-rehearsal { overflow: hidden; width: 100%; height: 100%; }',
-    '  html.ui-preview-rehearsal body {',
-    '    transform-origin: top left;',
-    '    transform: scale(min(100vw / 1920, 100vh / 1080));',
-    '  }',
-    '</style>',
-    '<script>document.documentElement.classList.add("ui-preview-rehearsal");</script>',
-  ].join('\n  ');
+  let out = suiteLayout.injectLayoutIntoHtml(html, previewObsLayout, { rehearsal: true })
+    .replace(/<iframe([^>]*?)\s+src="[^"]*"([^>]*)>/gi, '<iframe$1$2>');
+  const boot = '<script>window.__UI_PREVIEW__=true;</script>';
   return out.replace('<head>', `<head>\n  ${boot}`);
 }
 

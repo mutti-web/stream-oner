@@ -66,19 +66,42 @@
     if (flagsCache) applyFlags(flagsCache);
   }
 
-  /** Electron setZoomFactor 適用時はビューポート座標 ≠ 1920×1080 レイアウト座標 */
+  function stageEl() {
+    return document.getElementById('rehearsal-stage');
+  }
+
+  function updateStageScale() {
+    const stage = stageEl();
+    if (!stage) return;
+    const vw = window.innerWidth || CANVAS_W;
+    const vh = window.innerHeight || CANVAS_H;
+    const toolbar = document.querySelector('.rehearsal-toolbar');
+    const topReserve = toolbar ? Math.ceil(toolbar.getBoundingClientRect().bottom + 12) : 96;
+    const availH = Math.max(200, vh - topReserve - 12);
+    const availW = Math.max(320, vw - 24);
+    const scale = Math.min(availW / CANVAS_W, availH / CANVAS_H, 1);
+    stage.style.top = `${Math.round(topReserve + availH / 2)}px`;
+    stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+  }
+
+  /** Electron setZoomFactor やプレビュー縮小表示を考慮したステージ座標スケール */
   function layoutScale() {
+    const stage = stageEl();
+    if (stage) {
+      const rect = stage.getBoundingClientRect();
+      if (rect.width > 0) return rect.width / CANVAS_W;
+    }
     const w = document.documentElement.clientWidth;
     return w > 0 ? w / CANVAS_W : 1;
   }
 
   function rectFromHost(el) {
     const scale = layoutScale();
-    const bodyRect = document.body.getBoundingClientRect();
+    const origin = (stageEl() || document.body).getBoundingClientRect();
     const r = el.getBoundingClientRect();
     return {
-      left: (r.left - bodyRect.left) / scale,
-      top: (r.top - bodyRect.top) / scale,
+      left: (r.left - origin.left) / scale,
+      top: (r.top - origin.top) / scale,
       width: r.width / scale,
       height: r.height / scale,
     };
@@ -400,13 +423,13 @@
     });
   }
 
+  updateStageScale();
+  window.addEventListener('resize', updateStageScale);
   refreshFlags();
   fetchLayout();
   bindUi();
   updateEditModeUi();
   reloadIframes();
-  setTimeout(reloadIframes, 800);
-  setTimeout(reloadIframes, 2500);
   setInterval(refreshFlags, 1000);
   setInterval(fetchLayout, 1500);
 })();
